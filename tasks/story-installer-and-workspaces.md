@@ -6,7 +6,8 @@ conversation history is no longer split per workspace, and tasks 2 onward are
 resequenced. Task 1 (`tasks/done/task-installer-1-bootstrap-installer.md`)
 completed 2026-09-27; task 2 (`tasks/done/task-installer-2-path-resolution.md`)
 completed 2026-11-29; task 3 (`tasks/done/task-installer-3-project-manifest.md`)
-completed 2026-11-29. First consumer: the MCP voice guide (decision 11).
+and task 5 (`tasks/done/task-installer-5-session-project-label.md`) completed
+2026-11-29. First consumer: the MCP voice guide (decision 11).
 **Created:** 2026-09-26.
 **Origin:** owner planning dialog, 2026-09-26 ("is there an installer, so
 Jarvis can be deployed into any directory?"), which grew into per-project
@@ -214,7 +215,7 @@ needs the gate).
    by default. Pure logic; the approval UI is part of task 11 or its own card.
 5. **Session project label and scoped retrieval.** Additive session attribute,
    the SQLite prefilter, default and explicit scopes.
-   Card: `tasks/task-installer-5-session-project-label.md` (proposed 2026-11-29).
+   Card: `tasks/done/task-installer-5-session-project-label.md` (completed 2026-11-29).
 6. **Project binding entry points.** The per-request project context; the
    MCP-mode binding first, then standalone `--workspace <dir>` as one context
    per process. First step, before the design is fixed: verify whether Claude
@@ -252,6 +253,12 @@ needs the gate).
    directory as the enclosing project (found in the task 3 review,
    2026-11-29). Decide in task 5 or 6 whether lookup stops at the app home
    boundary.
-8. **Functional self-model (v3.0).** With one journal, the reflection
+8. **Labelling a session that no longer exists.** `JournalStore.label_session_project`
+   creates the session directory when it is missing, because a session may be
+   labelled before its first event. Labelling a session that was deleted
+   therefore recreates an empty directory holding only `session.json` (found
+   in the task 5 review, 2026-11-29). No production caller exists before
+   task 6; decide there whether such a label is refused.
+9. **Functional self-model (v3.0).** With one journal, the reflection
    substrate stays global; decide whether reflection reads project labels
    before v3.0 phase 1 fixes its storage.

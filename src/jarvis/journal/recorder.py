@@ -48,6 +48,7 @@ from jarvis.journal.proxy_exchange import (
     RESPONSE_MODE_METADATA_KEY,
     UNRESOLVED_METADATA_KEY,
 )
+from jarvis.journal.session_project import SessionProjectLabeled
 from jarvis.journal.store import JournalStore
 
 
@@ -329,6 +330,11 @@ class JournalRecorder:
         timestamp = self._now()
         self._session_id = new_session_id(timestamp)
         self._media_counter = 0
+        inherited_project = await asyncio.to_thread(
+            self._source_project, source_session_id
+        )
+        if inherited_project is not None:
+            await self._label_session(self._session_id, inherited_project)
         await self._append_event(
             session_id=self._session_id,
             timestamp=timestamp,
@@ -365,6 +371,15 @@ class JournalRecorder:
         )
         return self._session_id
 
+    async def label_session(self, project_id: str) -> None:
+        """Labels the current session with its project, starting the session
+        when none is current. A label is set once: a different project for an
+        already labelled session raises SessionProjectError."""
+        if not self._enabled:
+            return
+        session_id = self._session(self._now())
+        await self._label_session(session_id, project_id)
+
     def end_session(self) -> None:
         """The next event opens a new session; events already scheduled keep
         the session id they were scheduled with."""
@@ -385,6 +400,19 @@ class JournalRecorder:
         if self._session_id is None:
             self._session_id = new_session_id(timestamp)
         return self._session_id
+
+    async def _label_session(self, session_id: str, project_id: str) -> None:
+        written = await asyncio.to_thread(
+            self._store.label_session_project, session_id, project_id
+        )
+        if written and self._bus is not None:
+            await self._bus.publish(
+                SessionProjectLabeled,
+                SessionProjectLabeled(session_id=session_id, project_id=project_id),
+            )
+
+    def _source_project(self, source_session_id: str) -> str | None:
+        return self._store.read_session_metadata(source_session_id).project
 
     def _next_media_name(self, timestamp: datetime, suffix: str) -> str:
         self._media_counter += 1

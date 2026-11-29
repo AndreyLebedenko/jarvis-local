@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import shutil
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from jarvis.journal.events import (
@@ -12,7 +12,11 @@ from jarvis.journal.events import (
     parse_journal_timestamp,
 )
 from jarvis.journal.session_metadata import (
+    PROJECT_ALREADY_SET,
+    PROJECT_SESSION_INVALID,
     SessionMetadata,
+    SessionProjectError,
+    normalize_session_project,
     normalize_session_title,
     read_session_metadata,
     write_session_metadata,
@@ -169,13 +173,35 @@ class JournalStore:
             current = read_session_metadata(session_dir)
             if title == current.title:
                 return title
-            write_session_metadata(
-                session_dir,
-                SessionMetadata(
-                    title=title, extra=current.extra, version=current.version
-                ),
-            )
+            write_session_metadata(session_dir, replace(current, title=title))
         return title
+
+    def label_session_project(self, session_id: str, project_id: str) -> bool:
+        """Labels a session with its project, once. Returns whether the label
+        was written: False when the session already carries this exact id.
+        Raises SessionProjectError for an invalid project id, for a session id
+        that is not a single directory name inside the journal root, or for a
+        session that already carries a different project. The session may have
+        no events yet: a label written ahead of the first event is how a
+        session starts labelled. Event records are never touched."""
+        project = normalize_session_project(project_id)
+        with self._metadata_lock:
+            session_dir = self._label_target_dir(session_id)
+            current = read_session_metadata(session_dir)
+            if current.project == project:
+                return False
+            if current.project is not None:
+                raise SessionProjectError(PROJECT_ALREADY_SET)
+            session_dir.mkdir(parents=True, exist_ok=True)
+            write_session_metadata(session_dir, replace(current, project=project))
+        return True
+
+    def _label_target_dir(self, session_id: str) -> Path:
+        root = self._root.resolve()
+        candidate = (root / session_id).resolve()
+        if candidate.parent != root:
+            raise SessionProjectError(PROJECT_SESSION_INVALID)
+        return candidate
 
     def _existing_session_dir(self, session_id: str) -> Path:
         real_session_ids = {summary.session_id for summary in self.list_sessions()}

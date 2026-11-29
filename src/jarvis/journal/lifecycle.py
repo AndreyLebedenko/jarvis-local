@@ -27,6 +27,10 @@ from jarvis.journal.events import (
 from jarvis.journal.health import SemanticSearchHealthObserved
 from jarvis.journal.search import JournalSearchHit, JournalSearchIndex
 from jarvis.journal.session_metadata import SessionMetadata
+from jarvis.journal.session_project import (
+    SessionProjectLabeled,
+    SessionProjectRepository,
+)
 from jarvis.journal.store import (
     JournalReplay,
     JournalSessionSummary,
@@ -242,6 +246,31 @@ class ArchiveHistoryProjection:
         self._repository.delete_session(session_id)
 
 
+class SessionProjectHistoryProjection:
+    """Keeps the session-to-project label projection in step with the journal.
+
+    A session is noted on its first appended event; a label is written by the
+    recorder, never derived from an event, so it arrives as its own change
+    through `apply_label`."""
+
+    name = "session_project"
+
+    def __init__(self, repository: SessionProjectRepository) -> None:
+        self._repository = repository
+
+    def rebuild(self) -> None:
+        self._repository.rebuild()
+
+    def project_event(self, record: JournalEventRecord) -> None:
+        self._repository.note_session(record.reference.session_id)
+
+    def apply_label(self, label: SessionProjectLabeled) -> None:
+        self._repository.record_label(label.session_id, label.project_id)
+
+    def delete_session_projection(self, session_id: str) -> None:
+        self._repository.delete_session(session_id)
+
+
 class HistoryProjectionConsistencyError(Exception):
     pass
 
@@ -330,9 +359,15 @@ class HistoryProjectionLifecycle:
         transcript_event_source: TranscriptReprojectionSource | None = None,
         annotation_projections: tuple[AnnotationDerivedProjection, ...] = (),
         annotation_source: AnnotationReprojectionSource | None = None,
+        session_project_projection: SessionProjectHistoryProjection | None = None,
     ) -> None:
         self._bus = bus
-        self._projections = projections
+        self._projections = (
+            projections
+            if session_project_projection is None
+            else (*projections, session_project_projection)
+        )
+        self._session_project_projection = session_project_projection
         self._semantic_projection = semantic_projection
         self._logger = logger or logging.getLogger(__name__)
         self._create_task = create_task or asyncio.create_task
@@ -371,6 +406,10 @@ class HistoryProjectionLifecycle:
                 return
             await asyncio.to_thread(self._rebuild_startup_projections)
             self._bus.subscribe(JournalEventAppended, self._on_journal_event_appended)
+            if self._session_project_projection is not None:
+                self._bus.subscribe(
+                    SessionProjectLabeled, self._on_session_project_labeled
+                )
             if self._transcript_event_source is not None:
                 self._bus.subscribe(
                     TranscriptOverlayChanged, self._on_transcript_overlay_changed
@@ -397,6 +436,10 @@ class HistoryProjectionLifecycle:
                 self._bus.unsubscribe(
                     JournalEventAppended, self._on_journal_event_appended
                 )
+                if self._session_project_projection is not None:
+                    self._bus.unsubscribe(
+                        SessionProjectLabeled, self._on_session_project_labeled
+                    )
                 if self._transcript_event_source is not None:
                     self._bus.unsubscribe(
                         TranscriptOverlayChanged, self._on_transcript_overlay_changed
@@ -439,6 +482,28 @@ class HistoryProjectionLifecycle:
         task = self._create_task(self._project_appended_event(record))
         self._pending_tasks.add(task)
         task.add_done_callback(self._pending_tasks.discard)
+
+    async def _on_session_project_labeled(self, label: SessionProjectLabeled) -> None:
+        projection = self._session_project_projection
+        if projection is None:
+            return
+        # Applied before the publisher resumes, not on a spawned task: the
+        # session that was just labelled is the one the next search scopes
+        # from, and a lagging projection would read it as unlabelled and
+        # search the whole journal.
+        try:
+            await asyncio.to_thread(self._apply_session_project_label, label)
+        except Exception:
+            self._logger.exception(
+                "Session project label projection failed for %s", label.session_id
+            )
+
+    def _apply_session_project_label(self, label: SessionProjectLabeled) -> None:
+        projection = self._session_project_projection
+        if projection is None:
+            return
+        with self._projection_write_lock:
+            projection.apply_label(label)
 
     async def _on_transcript_overlay_changed(
         self, event: TranscriptOverlayChanged

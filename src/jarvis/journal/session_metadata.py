@@ -9,11 +9,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from jarvis.project.manifest import id_problem
+
 SESSION_METADATA_FILE_NAME = "session.json"
 SESSION_METADATA_VERSION = 1
 MAX_SESSION_TITLE_CHARS = 80
 
 _TITLE_KEY = "title"
+_PROJECT_KEY = "project"
 _VERSION_KEY = "version"
 _TEMP_SUFFIX = ".tmp"
 _REPLACE_ATTEMPTS = 5
@@ -33,16 +36,31 @@ TITLE_TOO_LONG = "title_too_long"
 TITLE_INVALID = "title_invalid"
 
 
+class SessionProjectError(ValueError):
+    """A refused project label; `reason` is a stable code."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+PROJECT_INVALID = "project_invalid"
+PROJECT_ALREADY_SET = "project_already_set"
+PROJECT_SESSION_INVALID = "project_session_invalid"
+
+
 @dataclass(frozen=True)
 class SessionMetadata:
     """User-owned facts about one session, kept apart from its event records.
 
-    `extra` holds every key this version does not know, so a rewrite never
-    drops what a later version stored."""
+    `project` is the id of the project the session belongs to, None when the
+    session has no label. `extra` holds every key this version does not know,
+    so a rewrite never drops what a later version stored."""
 
     title: str | None = None
     extra: Mapping[str, Any] = field(default_factory=dict)
     version: int = SESSION_METADATA_VERSION
+    project: str | None = None
 
 
 def normalize_session_title(raw: object) -> str | None:
@@ -59,6 +77,12 @@ def normalize_session_title(raw: object) -> str | None:
     return title or None
 
 
+def normalize_session_project(raw: object) -> str:
+    if not isinstance(raw, str) or id_problem(raw) is not None:
+        raise SessionProjectError(PROJECT_INVALID)
+    return raw
+
+
 def read_session_metadata(session_dir: Path) -> SessionMetadata:
     """Never raises: a missing, unreadable or malformed file is no metadata."""
     try:
@@ -69,14 +93,15 @@ def read_session_metadata(session_dir: Path) -> SessionMetadata:
         return SessionMetadata()
     if not isinstance(document, dict):
         return SessionMetadata()
+    project = _stored_project(document.get(_PROJECT_KEY))
+    known_keys = (_TITLE_KEY, _VERSION_KEY) + (
+        (_PROJECT_KEY,) if project is not None else ()
+    )
     return SessionMetadata(
         title=_stored_title(document.get(_TITLE_KEY)),
-        extra={
-            key: value
-            for key, value in document.items()
-            if key not in (_TITLE_KEY, _VERSION_KEY)
-        },
+        extra={key: value for key, value in document.items() if key not in known_keys},
         version=_stored_version(document.get(_VERSION_KEY)),
+        project=project,
     )
 
 
@@ -87,6 +112,8 @@ def write_session_metadata(session_dir: Path, metadata: SessionMetadata) -> None
     }
     if metadata.title is not None:
         document[_TITLE_KEY] = metadata.title
+    if metadata.project is not None:
+        document[_PROJECT_KEY] = normalize_session_project(metadata.project)
     target = session_dir / SESSION_METADATA_FILE_NAME
     temporary = target.with_name(target.name + _TEMP_SUFFIX)
     try:
@@ -117,6 +144,13 @@ def _stored_title(value: object) -> str | None:
     try:
         return normalize_session_title(value)
     except SessionTitleError:
+        return None
+
+
+def _stored_project(value: object) -> str | None:
+    try:
+        return normalize_session_project(value)
+    except SessionProjectError:
         return None
 
 

@@ -4472,6 +4472,73 @@ binding) build on it.
   `tests/test_project_create.py`, `tests/test_project_find.py`,
   `tests/test_project_cli.py`.
 
+## Architecture: session project label (2026-11-29)
+
+Story `tasks/story-installer-and-workspaces.md`, task 5
+(`tasks/done/task-installer-5-session-project-label.md`). The journal stays one
+journal; a session may carry one project id, and search prefers that project's
+sessions. Nothing in production sets a label yet except fork inheritance; the
+caller that binds a project (task 6) will use `JournalRecorder.label_session`.
+
+- **Label.** Key `project` in `<journal>/<session>/session.json`, value the
+  32-hex project id (validated with `id_problem` from `jarvis.project.manifest`).
+  Absent means unlabelled. `SessionMetadata.project` carries it; a stored value
+  that is not a valid id reads as unlabelled and is left untouched by rewrites
+  (it stays in `extra`), like every unknown key. No format version bump.
+  `JournalStore.label_session_project(session_id, project_id)` writes it
+  atomically through the existing metadata writer, keeping title and unknown
+  keys. The label is set once: the same id again is a no-op, a different id
+  raises `SessionProjectError(project_already_set)`, an invalid id raises
+  `SessionProjectError(project_invalid)`. The session may have no events yet, so
+  a session starts labelled when the label is written before its first event.
+- **Recorder.** `JournalRecorder.label_session(project_id)` labels the current
+  session and starts one when none is current. `start_fork_session` reads the
+  source session's label and writes it for the new session before the fork's
+  first event (decision 2); `start_blank_session` does not inherit. A written
+  label is announced on the bus as `SessionProjectLabeled(session_id,
+  project_id)`.
+- **Projection.** `session_projects.db` in the journal root (table
+  `session_projects(session_id PRIMARY KEY, project_id NULL)`, one row per known
+  session, NULL for unlabelled) behind `SessionProjectRepository`, maintained by
+  `HistoryProjectionLifecycle` through `SessionProjectHistoryProjection`: full
+  rebuild at startup from the `session.json` files, `INSERT OR IGNORE` of a
+  session on its first appended event (never clears a label), upsert on
+  `SessionProjectLabeled`, delete on session deletion (same fan-out as the other
+  projections). The label handler runs before the bus publish returns, so the
+  session that was just labelled is already labelled for the next search. It is
+  disposable and rebuilds from the raw journal (four-layer rule). A search never
+  scans session directories.
+- **Scope rule.** `SessionProjectScope.session_ids_for(current_session_id)`
+  derives the limit from the current session's own label on every call, never
+  from process-global state (story decision 11): a session labelled P sees the
+  sessions labelled P plus unlabelled sessions; an unlabelled session, an
+  unknown session, or no session is not limited (`()`, today's behavior). A
+  labelled session is always part of its own set, so a limit is never empty.
+  The set goes through the existing `session_ids` filter; no retrieval leg
+  changed its matching logic. Automatic retrieval (`Orchestrator`) and
+  `search_history` apply it; Solo mode is narrower and wins (a Solo search is
+  the current session only, whatever the label or `all_projects`). The Journal
+  search box is unchanged: a human search covers the whole journal (decision 1).
+- **`search_history`.** Optional boolean `all_projects` (default false) asks for
+  the whole journal. The result reports `project_restricted` (the project limit
+  was applied) and `project_widened` (all_projects widened a search that would
+  have been limited; false from an unlabelled session), and the summary says so
+  in words. Sessions the model names in `session_ids` are intersected with the
+  project set; naming only sessions outside it returns no matches rather than an
+  unlimited search.
+- **Large scopes.** SQLite caps bound parameters (32766 in the bundled build). A
+  scope naming every session of a large journal would exceed it, so an `IN` list
+  longer than 500 values is bound as one JSON array and read with `json_each`
+  (`journal/sql_in_filter.py`; used by the corpus event and locator searches and
+  the annotation search). The two semantic legs filter by a set, not a tuple.
+- **Verification.** Pure tests: `tests/test_session_project_label.py` (label
+  write, refusal, preservation, recorder, fork inheritance),
+  `tests/test_session_project_projection.py` (rebuild, update, delete,
+  lifecycle, scope), `tests/test_session_project_search_scope.py` (all four
+  retrieval legs on real projections, and a scope above the bind limit),
+  `tests/test_sql_in_filter.py`, the scope tests in `tests/test_history_tools.py`
+  and `tests/main_split/test_main_journal_typed_turns.py`.
+
 ## Architecture: deployment (2026-11-24)
 
 The Deployment Wizard CLI is `deploy.cmd -Target <dir> -Mode clean|copy`.

@@ -335,7 +335,8 @@ class AnnotationSemanticIndex:
                 ORDER BY annotation_id
                 """
             ).fetchall()
-        return [row for row in rows if _matches_filters(row, request)]
+        session_ids = frozenset(request.session_ids)
+        return [row for row in rows if _matches_filters(row, request, session_ids)]
 
     def _replace_index(
         self,
@@ -505,8 +506,10 @@ def _delete_annotation(connection: sqlite3.Connection, annotation_id: str) -> No
     )
 
 
-def _matches_filters(row: Sequence[object], request: AnnotationSemanticQuery) -> bool:
-    if request.session_ids and str(row[1]) not in request.session_ids:
+def _matches_filters(
+    row: Sequence[object], request: AnnotationSemanticQuery, session_ids: frozenset[str]
+) -> bool:
+    if session_ids and str(row[1]) not in session_ids:
         return False
     event_date = str(row[2])[:10]
     if request.date_from is not None and event_date < request.date_from:

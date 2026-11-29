@@ -1,7 +1,9 @@
 # Task: Installer 5 - session project label and project-first search
 
-**Status:** Approved, 2026-11-29 (owner accepted all four recommended
-answers). In implementation.
+**Status:** Completed. Implemented and reviewed 2026-11-29 (independent
+review: no blockers; follow-up fixes: a locator test above the JSON-array
+threshold, a typed error for a session id outside the journal). Pure logic,
+no human handoff.
 **Story:** `story-installer-and-workspaces.md`, task 5 (decisions 1, 2 and 11).
 **Predecessor:** `tasks/done/task-installer-3-project-manifest.md` (stable
 32-hex project id).

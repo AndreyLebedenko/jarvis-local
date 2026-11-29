@@ -29,6 +29,7 @@ from jarvis.journal import (
 from jarvis.journal.events import parse_journal_timestamp
 from jarvis.journal.external_canvas import caller_name_from_metadata
 from jarvis.journal.provenance import provenance_descriptor_from_corpus_event
+from jarvis.journal.session_project import SessionProjectScope
 from jarvis.tools.json_types import JSONObject
 from jarvis.tools.registry import RegisteredTool, ToolRegistry
 from jarvis.tools.results import ToolArguments, ToolCallResult
@@ -68,10 +69,12 @@ class HistoryToolProvider:
         retrieval_service: HistoryRetrievalService,
         solo_session_state: SoloSessionState | None = None,
         current_session_id: Callable[[], str | None] | None = None,
+        session_project_scope: SessionProjectScope | None = None,
     ) -> None:
         self._repository = repository
         self._retrieval_service = retrieval_service
         self._solo_session_state = solo_session_state
+        self._session_project_scope = session_project_scope
         self._current_session_id = current_session_id or (lambda: None)
 
     def register_tools(self, registry: ToolRegistry) -> None:
@@ -116,6 +119,8 @@ class HistoryToolProvider:
             return parsed
         session_ids = parsed.session_ids
         solo_restricted = False
+        project_restricted = False
+        project_widened = False
         if self._solo_active():
             current = self._current_session_id()
             if current is None:
@@ -132,17 +137,27 @@ class HistoryToolProvider:
             # was narrower than a plain query would otherwise return.
             session_ids = (current,)
             solo_restricted = True
-        result = self._retrieval_service.retrieve(
-            HistoryRetrievalQuery(
-                query=parsed.query,
-                limit=parsed.limit,
-                session_ids=session_ids,
-                date_from=parsed.date_from,
-                date_to=parsed.date_to,
-                roles=parsed.roles,
-                sources=parsed.sources,
+        else:
+            project_session_ids = self._project_session_ids()
+            if project_session_ids and parsed.all_projects:
+                project_widened = True
+            elif project_session_ids:
+                project_restricted = True
+                session_ids = _within_project(session_ids, project_session_ids)
+        if project_restricted and not session_ids:
+            result = HistoryRetrievalResult(HistoryRetrievalStatus.ACCEPTED)
+        else:
+            result = self._retrieval_service.retrieve(
+                HistoryRetrievalQuery(
+                    query=parsed.query,
+                    limit=parsed.limit,
+                    session_ids=session_ids,
+                    date_from=parsed.date_from,
+                    date_to=parsed.date_to,
+                    roles=parsed.roles,
+                    sources=parsed.sources,
+                )
             )
-        )
         status_error = _retrieval_status_error(result)
         if status_error is not None:
             return status_error
@@ -153,6 +168,9 @@ class HistoryToolProvider:
                 f"{parsed.query!r}; "
                 f"lexical candidates={result.lexical_count}, "
                 f"semantic candidates={result.semantic_count}."
+                + _project_scope_note(
+                    restricted=project_restricted, widened=project_widened
+                )
             ),
             "query": parsed.query,
             "returned_count": result.returned_count,
@@ -165,12 +183,21 @@ class HistoryToolProvider:
             ],
             "truncated_count": truncated_count,
             "solo_restricted": solo_restricted,
+            "project_restricted": project_restricted,
+            "project_widened": project_widened,
             "results": items,
         }
         return ToolCallResult(
             content=str(payload["summary"]),
             structured_content=payload,
         )
+
+    def _project_session_ids(self) -> tuple[str, ...]:
+        """The sessions the current project limits a search to, or () when the
+        current session has no project (or there is no scope to consult)."""
+        if self._session_project_scope is None:
+            return ()
+        return self._session_project_scope.session_ids_for(self._current_session_id())
 
     def _read_history(self, arguments: ToolArguments) -> ToolCallResult:
         parsed = _parse_read_call(arguments)
@@ -219,6 +246,9 @@ def _history_tools() -> list[RegisteredTool]:
             description=(
                 "Search local conversation history with hybrid lexical and semantic "
                 "retrieval. Returns grounded text passages with provenance. "
+                "In a session that belongs to a project, the search covers that "
+                "project's sessions and sessions without a project; set "
+                "all_projects to true to search the whole journal instead. "
                 + _EXTERNAL_ITEMS_NOTE
             ),
             schema=_search_history_schema(),
@@ -277,6 +307,7 @@ def _search_history_schema() -> JSONObject:
                 "items": {"type": "string", "enum": sorted(_VALID_ROLES)},
             },
             "sources": {"type": "array", "items": {"type": "string"}},
+            "all_projects": {"type": "boolean", "default": False},
         },
         "required": ["query"],
         "additionalProperties": False,
@@ -384,6 +415,7 @@ class _SearchCall:
     date_to: str | None
     roles: tuple[str, ...]
     sources: tuple[str, ...]
+    all_projects: bool
 
 
 @dataclass(frozen=True)
@@ -425,6 +457,7 @@ def _parse_search_call(arguments: ToolArguments) -> _SearchCall | ToolCallResult
         "date_to",
         "roles",
         "sources",
+        "all_projects",
     }
     if unknown:
         return _argument_error(SEARCH_HISTORY_TOOL_NAME, unknown)
@@ -449,6 +482,12 @@ def _parse_search_call(arguments: ToolArguments) -> _SearchCall | ToolCallResult
     filters = _parse_search_filters(arguments)
     if isinstance(filters, ToolCallResult):
         return filters
+    all_projects = arguments.get("all_projects", False)
+    if not isinstance(all_projects, bool):
+        return ToolCallResult(
+            content="all_projects must be a boolean",
+            is_error=True,
+        )
     budget_error = _validate_output_budget(max_tokens=max_tokens, event_count=limit)
     if budget_error is not None:
         return budget_error
@@ -461,7 +500,30 @@ def _parse_search_call(arguments: ToolArguments) -> _SearchCall | ToolCallResult
         date_to=filters.date_to,
         roles=filters.roles,
         sources=filters.sources,
+        all_projects=all_projects,
     )
+
+
+def _within_project(
+    requested: tuple[str, ...], project_session_ids: tuple[str, ...]
+) -> tuple[str, ...]:
+    """The sessions to search: the project's, or only those of the sessions the
+    model named that lie inside it (empty when none do, never "no limit")."""
+    if not requested:
+        return project_session_ids
+    allowed = frozenset(project_session_ids)
+    return tuple(session_id for session_id in requested if session_id in allowed)
+
+
+def _project_scope_note(*, restricted: bool, widened: bool) -> str:
+    if widened:
+        return (
+            " Searched the whole journal (all projects), wider than the current "
+            "project's default scope."
+        )
+    if restricted:
+        return " Limited to the current project and sessions without a project."
+    return ""
 
 
 def _parse_search_filters(arguments: ToolArguments) -> _SearchFilters | ToolCallResult:

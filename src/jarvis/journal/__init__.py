@@ -138,6 +138,7 @@ from jarvis.journal.lifecycle import (
     JournalStoreEventReferenceResolver,
     SemanticProjectionBackendIdentity,
     SemanticProjectionState,
+    SessionProjectHistoryProjection,
     TranscriptHistoryProjection,
     UnavailableSemanticHistoryProjection,
 )
@@ -169,6 +170,11 @@ from jarvis.journal.semantic import (
     SemanticPassage,
     SemanticPassageIndex,
     SemanticProjectionSchemaError,
+)
+from jarvis.journal.session_project import (
+    SessionProjectLabeled,
+    SessionProjectRepository,
+    SessionProjectScope,
 )
 from jarvis.journal.store import (
     JournalReplay,
@@ -371,6 +377,10 @@ __all__ = [
     "SemanticProjectionBackendIdentity",
     "SemanticProjectionSchemaError",
     "SemanticProjectionState",
+    "SessionProjectHistoryProjection",
+    "SessionProjectLabeled",
+    "SessionProjectRepository",
+    "SessionProjectScope",
     "TranscriptDeleteResult",
     "TranscriptDeleteStatus",
     "TranscriptHistoryProjection",
