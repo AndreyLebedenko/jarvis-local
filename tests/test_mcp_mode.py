@@ -143,6 +143,7 @@ def test_mcp_mode_section_defaults():
         max_canvas_chars=40000,
         max_guidance_chars=2000,
         max_spoken_text_chars=8000,
+        max_project_chars=1024,
         queue_capacity=8,
     )
 
@@ -158,6 +159,7 @@ def test_mcp_mode_section_parses_from_config(tmp_path):
         max_canvas_chars = 1000
         max_guidance_chars = 10
         max_spoken_text_chars = 20
+        max_project_chars = 30
         queue_capacity = 2
         """,
     )
@@ -169,6 +171,7 @@ def test_mcp_mode_section_parses_from_config(tmp_path):
         max_canvas_chars=1000,
         max_guidance_chars=10,
         max_spoken_text_chars=20,
+        max_project_chars=30,
         queue_capacity=2,
     )
 
@@ -183,6 +186,7 @@ def test_mcp_mode_section_parses_from_config(tmp_path):
         ("max_canvas_chars = 0", "max_canvas_chars must be a positive int"),
         ("max_guidance_chars = -1", "max_guidance_chars must be a positive int"),
         ("max_spoken_text_chars = 0", "max_spoken_text_chars must be a positive int"),
+        ("max_project_chars = 0", "max_project_chars must be a positive int"),
         ("queue_capacity = 0", "queue_capacity must be a positive int"),
         ("queue_capacity = true", "queue_capacity must be int"),
         ('host = "0.0.0.0"', "Unknown key"),

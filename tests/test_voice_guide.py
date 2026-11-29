@@ -7,6 +7,7 @@ import gc
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 
@@ -38,6 +39,7 @@ from jarvis.journal.external_canvas import (
     SpeechOrigin,
     SpeechStatus,
 )
+from jarvis.project import ProjectContext
 
 _HANG = object()
 _STOP_TIMEOUT_SECONDS = 0.5
@@ -429,6 +431,27 @@ async def test_caller_identity_is_journaled(make_rig):
     await rig.settled(1)
 
     assert rig.recorder.calls[0]["caller"] == caller
+
+
+async def test_the_project_of_a_request_is_journaled_with_its_canvas(make_rig):
+    rig = make_rig(origin=SpeechOrigin.VERBATIM)
+    project = ProjectContext(id="a" * 32, name="Demo", root=Path("D:/work/demo"))
+
+    rig.service.enqueue(VoiceGuideRequest("Say this.", project=project))
+    await rig.settled(1)
+
+    assert rig.recorder.calls[0]["project"] == project
+
+
+async def test_each_request_is_journaled_with_its_own_project(make_rig):
+    rig = make_rig(origin=SpeechOrigin.VERBATIM)
+    project = ProjectContext(id="b" * 32, name="Other", root=Path("D:/work/other"))
+
+    rig.service.enqueue(VoiceGuideRequest("One.", project=project))
+    rig.service.enqueue(VoiceGuideRequest("Two."))
+    await rig.settled(2)
+
+    assert [call["project"] for call in rig.recorder.calls] == [project, None]
 
 
 async def test_fixed_language_mode_tells_the_guide_pass_the_language(make_rig):

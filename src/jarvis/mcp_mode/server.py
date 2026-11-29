@@ -19,7 +19,7 @@ import json
 import logging
 import socket
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import Annotated, Any, Protocol
@@ -34,6 +34,7 @@ from jarvis.core.bus import EventBus
 from jarvis.core.config import McpModeSettings
 from jarvis.dialog.voice_guide import EnqueueResult, VoiceGuideRequest
 from jarvis.journal.external_canvas import ExternalCanvasCaller, SpeechOrigin
+from jarvis.mcp_mode.project_binding import resolve_project
 from jarvis.mcp_mode.speak import (
     SpeakError,
     SpeakQueued,
@@ -176,14 +177,22 @@ def speak_tool_description(settings: McpModeSettings) -> str:
         "removes them when the voice lacks this support.\n"
         "guidance: optional short note that steers the voice guide, for "
         "example what to emphasize. It is ignored when spoken_text is given "
-        "(the result then says guidance_ignored).\n\n"
+        "(the result then says guidance_ignored).\n"
+        "project: optional absolute path of a directory inside the project "
+        "you are working in. Clients that send MCP roots (for example Claude "
+        "Code) need not pass it: Jarvis takes the project from the roots and "
+        "then ignores this argument (the result says project_arg_ignored). "
+        "The result's project field names the project the answer was filed "
+        "under, as {id, name}, or is null when there is none; a project "
+        "that cannot be found never fails the call.\n\n"
         f"Limits, in characters: canvas {settings.max_canvas_chars}, "
         f"spoken_text {settings.max_spoken_text_chars}, "
-        f"guidance {settings.max_guidance_chars}. A call over a limit is "
+        f"guidance {settings.max_guidance_chars}, "
+        f"project {settings.max_project_chars}. A call over a limit is "
         "refused, never truncated. A refused call is an error whose text "
         "starts with a code: empty_canvas, canvas_too_long, "
         "empty_spoken_text, spoken_text_too_long, guidance_too_long, "
-        "queue_full, closed."
+        "project_too_long, queue_full, closed."
     )
 
 
@@ -244,13 +253,29 @@ def build_speak_mcp(settings: McpModeSettings, voice_guide: SpeakQueue) -> FastM
         guidance: Annotated[
             str | None, Field(description="Steering note for the voice guide.")
         ] = None,
+        project: Annotated[
+            str | None,
+            Field(description="Absolute path inside your project, if no roots."),
+        ] = None,
     ) -> CallToolResult:
         request = request_or_error(
-            canvas, spoken_text, guidance, limits=settings, caller=_caller_of(ctx)
+            canvas,
+            spoken_text,
+            guidance,
+            limits=settings,
+            caller=_caller_of(ctx),
+            project=project,
         )
         if isinstance(request, SpeakError):
             return _tool_result(request)
-        return _tool_result(queued_or_error(request, voice_guide.enqueue(request)))
+        binding = await resolve_project(ctx.session, project)
+        request = replace(request, project=binding.project)
+        outcome = queued_or_error(
+            request,
+            voice_guide.enqueue(request),
+            project_arg_ignored=binding.argument_ignored,
+        )
+        return _tool_result(outcome)
 
     return mcp
 

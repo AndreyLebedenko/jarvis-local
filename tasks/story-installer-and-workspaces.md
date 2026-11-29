@@ -6,8 +6,8 @@ conversation history is no longer split per workspace, and tasks 2 onward are
 resequenced. Task 1 (`tasks/done/task-installer-1-bootstrap-installer.md`)
 completed 2026-09-27; task 2 (`tasks/done/task-installer-2-path-resolution.md`)
 completed 2026-11-29; task 3 (`tasks/done/task-installer-3-project-manifest.md`)
-and task 5 (`tasks/done/task-installer-5-session-project-label.md`) completed
-2026-11-29. First consumer: the MCP voice guide (decision 11).
+task 5 (`tasks/done/task-installer-5-session-project-label.md`) and task 6
+(`tasks/done/task-installer-6-mcp-project-binding.md`) completed 2026-11-29. First consumer: the MCP voice guide (decision 11).
 **Created:** 2026-09-26.
 **Origin:** owner planning dialog, 2026-09-26 ("is there an installer, so
 Jarvis can be deployed into any directory?"), which grew into per-project
@@ -226,7 +226,7 @@ needs the gate).
    Owner decisions 2026-11-29: a new journal session whenever the canvas's
    project changes; the `project` argument is kept as a fallback for clients
    without roots; standalone `--workspace` moved to task 13.
-   Card: `tasks/task-installer-6-mcp-project-binding.md`.
+   Card: `tasks/done/task-installer-6-mcp-project-binding.md` (completed 2026-11-29).
 7. **Untrusted-text gate.** Turn-level taint, gated `remember` and MCP egress,
    prominent journal and log markers.
 8. **Project notes.** Store, edit, archive with provenance, freshness anchors.

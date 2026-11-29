@@ -50,6 +50,7 @@ from jarvis.journal.proxy_exchange import (
 )
 from jarvis.journal.session_project import SessionProjectLabeled
 from jarvis.journal.store import JournalStore
+from jarvis.project import ProjectContext
 
 
 class JournalRecorder:
@@ -68,6 +69,8 @@ class JournalRecorder:
         self._clock = clock or (lambda: datetime.now().astimezone())
         self._logger = logger or logging.getLogger(__name__)
         self._session_id: str | None = None
+        self._session_project_id: str | None = None
+        self._session_routing_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
         self._tail: asyncio.Task[None] | None = None
         self._media_counter = 0
@@ -176,7 +179,12 @@ class JournalRecorder:
         guidance: str | None = None,
         spoken_derivative: str | None = None,
         spoken_derivative_truncated: bool = False,
+        project: ProjectContext | None = None,
     ) -> None:
+        """Journals one external canvas. It goes to the current session when
+        that session belongs to the canvas's project (no project counts as a
+        project of its own); otherwise it opens a new session, labelled with
+        the project before its first event."""
         if speech_origin is SpeechOrigin.VERBATIM and spoken_derivative is not None:
             raise ValueError(
                 "a verbatim canvas has no spoken derivative: it would duplicate "
@@ -187,7 +195,9 @@ class JournalRecorder:
         if not self._enabled:
             return
         timestamp = self._now()
-        session_id = self._session(timestamp)
+        session_id = await self._session_of_project(
+            timestamp, project.id if project is not None else None
+        )
         metadata: dict[str, JSONValue] = {
             CALLER_METADATA_KEY: (caller or ExternalCanvasCaller()).to_metadata(),
             SPEECH_ORIGIN_METADATA_KEY: speech_origin.value,
@@ -328,15 +338,14 @@ class JournalRecorder:
         if not self._enabled:
             return None
         timestamp = self._now()
-        self._session_id = new_session_id(timestamp)
-        self._media_counter = 0
+        session_id = self._begin_session(new_session_id(timestamp))
         inherited_project = await asyncio.to_thread(
             self._source_project, source_session_id
         )
         if inherited_project is not None:
-            await self._label_session(self._session_id, inherited_project)
+            await self._label_current_session(session_id, inherited_project)
         await self._append_event(
-            session_id=self._session_id,
+            session_id=session_id,
             timestamp=timestamp,
             source="fork",
             role="system",
@@ -352,16 +361,15 @@ class JournalRecorder:
                 },
             },
         )
-        return self._session_id
+        return session_id
 
     async def start_blank_session(self, *, provenance_text: str) -> str | None:
         if not self._enabled:
             return None
         timestamp = self._now()
-        self._session_id = new_session_id(timestamp)
-        self._media_counter = 0
+        session_id = self._begin_session(new_session_id(timestamp))
         await self._append_event(
-            session_id=self._session_id,
+            session_id=session_id,
             timestamp=timestamp,
             source="context",
             role="system",
@@ -369,7 +377,7 @@ class JournalRecorder:
             media=(),
             metadata={"kind": "new_context"},
         )
-        return self._session_id
+        return session_id
 
     async def label_session(self, project_id: str) -> None:
         """Labels the current session with its project, starting the session
@@ -378,12 +386,13 @@ class JournalRecorder:
         if not self._enabled:
             return
         session_id = self._session(self._now())
-        await self._label_session(session_id, project_id)
+        await self._label_current_session(session_id, project_id)
 
     def end_session(self) -> None:
         """The next event opens a new session; events already scheduled keep
         the session id they were scheduled with."""
         self._session_id = None
+        self._session_project_id = None
         self._media_counter = 0
 
     async def wait_for_pending(self) -> None:
@@ -398,8 +407,35 @@ class JournalRecorder:
 
     def _session(self, timestamp: datetime) -> str:
         if self._session_id is None:
-            self._session_id = new_session_id(timestamp)
+            return self._begin_session(new_session_id(timestamp))
         return self._session_id
+
+    def _begin_session(self, session_id: str) -> str:
+        self._session_id = session_id
+        self._session_project_id = None
+        self._media_counter = 0
+        return session_id
+
+    async def _session_of_project(
+        self, timestamp: datetime, project_id: str | None
+    ) -> str:
+        async with self._session_routing_lock:
+            if self._session_id is not None and self._session_project_id != project_id:
+                self.end_session()
+            session_id = self._session(timestamp)
+            if project_id is not None and self._session_project_id != project_id:
+                try:
+                    await self._label_current_session(session_id, project_id)
+                except BaseException:
+                    if self._session_id == session_id:
+                        self.end_session()
+                    raise
+            return session_id
+
+    async def _label_current_session(self, session_id: str, project_id: str) -> None:
+        await self._label_session(session_id, project_id)
+        if self._session_id == session_id:
+            self._session_project_id = project_id
 
     async def _label_session(self, session_id: str, project_id: str) -> None:
         written = await asyncio.to_thread(

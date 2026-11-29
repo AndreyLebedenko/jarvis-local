@@ -49,6 +49,7 @@ from jarvis.journal.external_canvas import (
     SpeechOrigin,
     SpeechStatus,
 )
+from jarvis.project import ProjectContext
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,7 @@ class VoiceGuideRequest:
     spoken_text: str | None = None
     guidance: str | None = None
     caller: ExternalCanvasCaller | None = None
+    project: ProjectContext | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +132,7 @@ class GuideRecorder(Protocol):
         guidance: str | None = None,
         spoken_derivative: str | None = None,
         spoken_derivative_truncated: bool = False,
+        project: ProjectContext | None = None,
     ) -> None: ...
 
 
@@ -469,6 +472,7 @@ class VoiceGuideService:
                 guidance=request.guidance,
                 spoken_derivative=item.derivative,
                 spoken_derivative_truncated=item.derivative_truncated,
+                project=request.project,
             )
         except Exception:
             logger.exception("Voice guide request could not be journaled")

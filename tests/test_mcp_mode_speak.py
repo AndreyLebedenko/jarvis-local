@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from jarvis.core.config import McpModeSettings
@@ -15,9 +17,13 @@ from jarvis.mcp_mode.speak import (
     queued_or_error,
     request_or_error,
 )
+from jarvis.project import ProjectContext
 
 _LIMITS = McpModeSettings(
-    max_canvas_chars=20, max_spoken_text_chars=10, max_guidance_chars=5
+    max_canvas_chars=20,
+    max_spoken_text_chars=10,
+    max_guidance_chars=5,
+    max_project_chars=8,
 )
 _CALLER = ExternalCanvasCaller(
     name="claude-code", version="2.1.247", transport_session_id="session-1"
@@ -25,10 +31,13 @@ _CALLER = ExternalCanvasCaller(
 
 
 def _validate(
-    canvas: str, spoken_text: str | None = None, guidance: str | None = None
+    canvas: str,
+    spoken_text: str | None = None,
+    guidance: str | None = None,
+    project: str | None = None,
 ) -> VoiceGuideRequest | SpeakError:
     return request_or_error(
-        canvas, spoken_text, guidance, limits=_LIMITS, caller=_CALLER
+        canvas, spoken_text, guidance, limits=_LIMITS, caller=_CALLER, project=project
     )
 
 
@@ -159,6 +168,7 @@ def test_a_queued_payload_without_ignored_guidance_has_no_guidance_flag():
         "status": "queued",
         "position": 2,
         "speech_origin": "derivative",
+        "project": None,
     }
 
 
@@ -174,6 +184,7 @@ def test_guidance_with_spoken_text_is_queued_with_guidance_ignored():
         "status": "queued",
         "position": 1,
         "speech_origin": "caller",
+        "project": None,
         "guidance_ignored": True,
     }
 
@@ -208,3 +219,74 @@ def test_every_rejection_the_service_can_return_has_an_error_code():
     for rejection in VoiceGuideRejection:
         result = queued_or_error(request, VoiceGuideRejected(rejection))
         assert _error_code(result).value == rejection.value
+
+
+# --- project argument and result ---------------------------------------------
+
+_PROJECT = ProjectContext(
+    id="0123456789abcdef0123456789abcdef", name="Demo", root=Path("D:/work/demo")
+)
+
+
+def test_a_project_argument_at_the_limit_is_accepted():
+    assert isinstance(_validate("An answer.", project="x" * 8), VoiceGuideRequest)
+
+
+def test_a_project_argument_over_the_limit_is_project_too_long():
+    result = _validate("An answer.", project="x" * 9)
+
+    assert _error_code(result) is SpeakErrorCode.PROJECT_TOO_LONG
+
+
+def test_project_length_is_counted_in_characters_not_bytes():
+    assert isinstance(_validate("An answer.", project="я" * 8), VoiceGuideRequest)
+
+
+def test_a_blank_project_argument_is_treated_as_absent_whatever_its_length():
+    result = _validate("An answer.", project=" " * 20)
+
+    assert result == VoiceGuideRequest(canvas="An answer.", caller=_CALLER)
+
+
+def test_the_project_argument_alone_never_reaches_the_request():
+    result = _validate("An answer.", project="D:/work")
+
+    assert result == VoiceGuideRequest(canvas="An answer.", caller=_CALLER)
+
+
+def test_the_project_limit_is_checked_after_the_guidance_limit():
+    result = _validate("ok", guidance="x" * 6, project="x" * 9)
+
+    assert _error_code(result) is SpeakErrorCode.GUIDANCE_TOO_LONG
+
+
+def test_the_queued_result_reports_the_applied_project_by_id_and_name():
+    request = VoiceGuideRequest(canvas="An answer.", project=_PROJECT)
+
+    result = queued_or_error(request, VoiceGuideAccepted(1, SpeechOrigin.DERIVATIVE))
+
+    assert isinstance(result, SpeakQueued)
+    assert result.payload()["project"] == {"id": _PROJECT.id, "name": "Demo"}
+    assert "root" not in str(result.payload())
+
+
+def test_an_ignored_project_argument_is_reported_in_the_result():
+    request = VoiceGuideRequest(canvas="An answer.")
+
+    result = queued_or_error(
+        request,
+        VoiceGuideAccepted(1, SpeechOrigin.DERIVATIVE),
+        project_arg_ignored=True,
+    )
+
+    assert isinstance(result, SpeakQueued)
+    assert result.payload()["project_arg_ignored"] is True
+
+
+def test_a_project_argument_that_was_used_is_not_reported_as_ignored():
+    request = VoiceGuideRequest(canvas="An answer.")
+
+    result = queued_or_error(request, VoiceGuideAccepted(1, SpeechOrigin.DERIVATIVE))
+
+    assert isinstance(result, SpeakQueued)
+    assert "project_arg_ignored" not in result.payload()

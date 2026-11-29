@@ -19,6 +19,7 @@ from jarvis.dialog.voice_guide import (
     VoiceGuideRequest,
 )
 from jarvis.journal.external_canvas import ExternalCanvasCaller, SpeechOrigin
+from jarvis.project import ProjectContext
 
 
 class SpeakErrorCode(Enum):
@@ -27,6 +28,7 @@ class SpeakErrorCode(Enum):
     EMPTY_SPOKEN_TEXT = "empty_spoken_text"
     SPOKEN_TEXT_TOO_LONG = "spoken_text_too_long"
     GUIDANCE_TOO_LONG = "guidance_too_long"
+    PROJECT_TOO_LONG = "project_too_long"
     QUEUE_FULL = "queue_full"
     CLOSED = "closed"
 
@@ -46,16 +48,27 @@ class SpeakQueued:
     position: int
     speech_origin: SpeechOrigin
     guidance_ignored: bool = False
+    project: ProjectContext | None = None
+    project_arg_ignored: bool = False
 
     def payload(self) -> dict[str, object]:
         payload: dict[str, object] = {
             "status": "queued",
             "position": self.position,
             "speech_origin": self.speech_origin.value,
+            "project": _project_payload(self.project),
         }
         if self.guidance_ignored:
             payload["guidance_ignored"] = True
+        if self.project_arg_ignored:
+            payload["project_arg_ignored"] = True
         return payload
+
+
+def _project_payload(project: ProjectContext | None) -> dict[str, str] | None:
+    if project is None:
+        return None
+    return {"id": project.id, "name": project.name}
 
 
 _REJECTION_ERRORS: dict[VoiceGuideRejection, SpeakError] = {
@@ -76,16 +89,24 @@ def request_or_error(
     *,
     limits: McpModeSettings,
     caller: ExternalCanvasCaller,
+    project: str | None = None,
 ) -> VoiceGuideRequest | SpeakError:
     """The first failing check wins, in this order: canvas, spoken text,
-    guidance. A blank guidance counts as absent."""
+    guidance, project. A blank guidance or project counts as absent. The
+    request carries no project: `project` is only the caller's argument, and
+    only its length is checked here."""
     if guidance is not None and not guidance.strip():
         guidance = None
+    if project is not None and not project.strip():
+        project = None
     error = (
         _canvas_error(canvas, limits.max_canvas_chars)
         or _spoken_text_error(spoken_text, limits.max_spoken_text_chars)
         or _too_long_error(
             guidance, limits.max_guidance_chars, SpeakErrorCode.GUIDANCE_TOO_LONG
+        )
+        or _too_long_error(
+            project, limits.max_project_chars, SpeakErrorCode.PROJECT_TOO_LONG
         )
     )
     if error is not None:
@@ -96,7 +117,10 @@ def request_or_error(
 
 
 def queued_or_error(
-    request: VoiceGuideRequest, result: EnqueueResult
+    request: VoiceGuideRequest,
+    result: EnqueueResult,
+    *,
+    project_arg_ignored: bool = False,
 ) -> SpeakQueued | SpeakError:
     if not isinstance(result, VoiceGuideAccepted):
         return _REJECTION_ERRORS[result.reason]
@@ -106,6 +130,8 @@ def queued_or_error(
         guidance_ignored=(
             request.guidance is not None and request.spoken_text is not None
         ),
+        project=request.project,
+        project_arg_ignored=project_arg_ignored,
     )
 
 

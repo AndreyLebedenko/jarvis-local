@@ -7,6 +7,8 @@ import logging
 import socket
 import time
 from collections.abc import AsyncIterator
+from dataclasses import replace
+from pathlib import Path
 
 import httpx
 import pytest
@@ -41,10 +43,14 @@ from jarvis.mcp_mode.server import (
     speak_tool_description,
 )
 from jarvis.mcp_mode.token import McpTokenFileError
+from jarvis.project import ProjectContext, create_project
 
 TOKEN = "test-token-6b1f0c9d-do-not-log"
 _SETTINGS = McpModeSettings(
-    max_canvas_chars=40, max_spoken_text_chars=30, max_guidance_chars=20
+    max_canvas_chars=40,
+    max_spoken_text_chars=30,
+    max_guidance_chars=20,
+    max_project_chars=1000,
 )
 _CLIENT_INFO = types.Implementation(name="test-client", version="1.2.3")
 _INITIALIZE = {
@@ -80,7 +86,11 @@ def _serving(
 
 @contextlib.asynccontextmanager
 async def _client(
-    url: str, *, on_response=None, terminate_on_close: bool = True
+    url: str,
+    *,
+    on_response=None,
+    terminate_on_close: bool = True,
+    list_roots_callback=None,
 ) -> AsyncIterator[tuple[ClientSession, object]]:
     hooks = {"response": [on_response]} if on_response is not None else {}
     http = httpx.AsyncClient(
@@ -91,14 +101,31 @@ async def _client(
         streamable_http_client(
             url, http_client=http, terminate_on_close=terminate_on_close
         ) as (read, write, session_id),
-        ClientSession(read, write, client_info=_CLIENT_INFO) as session,
+        ClientSession(
+            read,
+            write,
+            client_info=_CLIENT_INFO,
+            list_roots_callback=list_roots_callback,
+        ) as session,
     ):
         await session.initialize()
         yield session, session_id
 
 
-async def _speak(url: str, **arguments: str) -> types.CallToolResult:
-    async with _client(url) as (session, _):
+async def _speak(
+    url: str, *, roots: list[Path] | None = None, **arguments: str
+) -> types.CallToolResult:
+    """`roots` None makes a client that declares no roots capability."""
+    callback = None
+    if roots is not None:
+
+        async def callback(context):
+            del context
+            return types.ListRootsResult(
+                roots=[types.Root(uri=directory.as_uri()) for directory in roots]
+            )
+
+    async with _client(url, list_roots_callback=callback) as (session, _):
         return await asyncio.wait_for(session.call_tool("speak", arguments), 5)
 
 
@@ -218,9 +245,14 @@ async def test_the_server_lists_exactly_the_speak_tool_with_its_schema():
     assert [tool.name for tool in listed.tools] == ["speak"]
     schema = listed.tools[0].inputSchema
     assert schema["required"] == ["canvas"]
-    assert set(schema["properties"]) == {"canvas", "spoken_text", "guidance"}
+    assert set(schema["properties"]) == {
+        "canvas",
+        "spoken_text",
+        "guidance",
+        "project",
+    }
     assert schema["properties"]["canvas"]["type"] == "string"
-    for optional in ("spoken_text", "guidance"):
+    for optional in ("spoken_text", "guidance", "project"):
         prop = schema["properties"][optional]
         assert {"type": "string"} in prop["anyOf"]
         assert prop["default"] is None
@@ -239,8 +271,19 @@ async def test_the_tool_description_covers_what_the_caller_must_know():
     description = listed.tools[0].description or ""
     for fact in ("journal", "queued", "file:line", "spoken_text", "guidance"):
         assert fact in description
-    for limit in (40, 30, 20):
+    for limit in (40, 30, 20, 1000):
         assert str(limit) in description
+
+
+def test_the_tool_description_explains_the_project_argument_and_its_error_code():
+    description = speak_tool_description(McpModeSettings())
+
+    assert "project:" in description
+    assert "MCP roots" in description
+    assert "need not pass it" in description
+    assert "project_arg_ignored" in description
+    assert "project_too_long" in description
+    assert "{id, name}" in description
 
 
 def test_the_tool_description_teaches_the_emphasis_marker_rules():
@@ -293,6 +336,7 @@ async def test_a_call_returns_the_queue_position_and_origin_it_was_given():
         "status": "queued",
         "position": 1,
         "speech_origin": "verbatim",
+        "project": None,
     }
 
 
@@ -313,6 +357,7 @@ async def test_guidance_with_spoken_text_is_queued_with_guidance_ignored():
         "status": "queued",
         "position": 1,
         "speech_origin": "caller",
+        "project": None,
         "guidance_ignored": True,
     }
 
@@ -325,6 +370,7 @@ async def test_guidance_with_spoken_text_is_queued_with_guidance_ignored():
         ({"canvas": "ok", "spoken_text": " "}, "empty_spoken_text"),
         ({"canvas": "ok", "spoken_text": "x" * 31}, "spoken_text_too_long"),
         ({"canvas": "ok", "guidance": "x" * 21}, "guidance_too_long"),
+        ({"canvas": "ok", "project": "x" * 1001}, "project_too_long"),
     ],
 )
 async def test_an_invalid_call_is_a_tool_error_starting_with_its_code(arguments, code):
@@ -350,6 +396,104 @@ async def test_a_rejected_enqueue_is_a_tool_error_starting_with_its_code(
         result = await _speak(running.url, canvas="An answer.")
 
     assert _error_text(result).startswith(f"{code}: ")
+
+
+# --- project binding -------------------------------------------------------
+
+
+def _make_project(parent: Path, name: str = "work") -> ProjectContext:
+    directory = parent / name
+    directory.mkdir()
+    return ProjectContext.from_manifest(create_project(directory))
+
+
+async def test_a_client_with_roots_inside_a_project_files_the_call_under_it(tmp_path):
+    project = _make_project(tmp_path)
+    guide = FakeVoiceGuide()
+    async with _serving(guide) as running:
+        result = await _speak(running.url, canvas="An answer.", roots=[project.root])
+
+    assert _payload(result)["project"] == {"id": project.id, "name": project.name}
+    assert [request.project for request in guide.requests] == [project]
+
+
+async def test_a_client_with_roots_outside_any_project_is_accepted_unlabelled(
+    tmp_path,
+):
+    guide = FakeVoiceGuide()
+    async with _serving(guide) as running:
+        result = await _speak(running.url, canvas="An answer.", roots=[tmp_path])
+
+    assert _payload(result)["project"] is None
+    assert [request.project for request in guide.requests] == [None]
+
+
+async def test_a_client_without_roots_names_its_project_with_the_argument(tmp_path):
+    project = _make_project(tmp_path)
+    guide = FakeVoiceGuide()
+    async with _serving(guide) as running:
+        result = await _speak(
+            running.url, canvas="An answer.", project=str(project.root)
+        )
+
+    payload = _payload(result)
+    assert payload["project"] == {"id": project.id, "name": project.name}
+    assert "project_arg_ignored" not in payload
+    assert [request.project for request in guide.requests] == [project]
+
+
+async def test_roots_win_over_the_argument_and_the_result_says_so(tmp_path):
+    from_roots = _make_project(tmp_path, "from-roots")
+    from_argument = _make_project(tmp_path, "from-argument")
+    async with _serving(FakeVoiceGuide()) as running:
+        result = await _speak(
+            running.url,
+            canvas="An answer.",
+            project=str(from_argument.root),
+            roots=[from_roots.root],
+        )
+
+    payload = _payload(result)
+    assert payload["project"] == {"id": from_roots.id, "name": from_roots.name}
+    assert payload["project_arg_ignored"] is True
+
+
+async def test_a_project_argument_that_finds_no_project_is_not_an_error(tmp_path):
+    guide = FakeVoiceGuide()
+    async with _serving(guide) as running:
+        result = await _speak(
+            running.url, canvas="An answer.", project=str(tmp_path / "gone")
+        )
+
+    assert _payload(result)["project"] is None
+    assert len(guide.requests) == 1
+
+
+async def test_a_call_over_the_project_limit_never_asks_for_roots():
+    asked = []
+
+    async def callback(context):
+        asked.append(context)
+        return types.ListRootsResult(roots=[])
+
+    async with (
+        _serving(FakeVoiceGuide(), replace(_SETTINGS, max_project_chars=5)) as running,
+        _client(running.url, list_roots_callback=callback) as (session, _),
+    ):
+        result = await session.call_tool(
+            "speak", {"canvas": "An answer.", "project": "x" * 6}
+        )
+
+    assert _error_text(result).startswith("project_too_long: ")
+    assert asked == []
+
+
+async def test_a_full_queue_is_still_reported_for_a_call_with_a_project(tmp_path):
+    project = _make_project(tmp_path)
+    async with _serving(FakeVoiceGuide(VoiceGuideRejection.QUEUE_FULL)) as running:
+        result = await _speak(running.url, canvas="An answer.", roots=[project.root])
+
+    assert _error_text(result).startswith("queue_full: ")
 
 
 # --- listener ------------------------------------------------------------------
