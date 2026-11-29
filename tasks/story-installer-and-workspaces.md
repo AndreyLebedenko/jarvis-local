@@ -214,6 +214,11 @@ needs the gate).
 4. **Grant store and scope resolution.** App-home approval store bound to id,
    path, and scope hash; wildcard and link resolution inside the root; deny
    by default. Pure logic; the approval UI is part of task 11 or its own card.
+   Owner decisions 2026-11-29: the request covers read paths and tools;
+   approval through `python -m jarvis.project grant` until the task 11 UI;
+   patterns are the grant, checked per read; a fixed always-deny list
+   (`.jarvis.local`, `.git`, secret-like names).
+   Card: `tasks/task-installer-4-grant-store.md`.
 5. **Session project label and scoped retrieval.** Additive session attribute,
    the SQLite prefilter, default and explicit scopes.
    Card: `tasks/done/task-installer-5-session-project-label.md` (completed 2026-11-29).
