@@ -232,6 +232,10 @@ needs the gate).
 8. **Project notes.** Store, edit, archive with provenance, freshness anchors.
 9. **Project file index.** Read-only indexing and search over granted paths.
 10. **Project voice.** Pronunciation dictionary into TTS, voice defaults.
+    Owner decisions 2026-11-29: this task is the pronunciation dictionary only
+    (live voice-guide speech, `+` stress marks, no grant needed, not applied on
+    Journal replay); voice defaults moved to task 14.
+    Card: `tasks/task-installer-10-project-pronunciation.md`.
 11. **Visibility.** Status Console surface for the active project, resolved
     paths, and grants, including approval.
 12. **Docs and release verification.** README, `PROJECT.md`, human-run
@@ -240,6 +244,9 @@ needs the gate).
     context for the whole process, fail on a missing project (key decision
     "Explicit selection"). Moved out of task 6 on 2026-11-29; scheduled with
     the standalone tasks 4, 7-9.
+14. **Project voice defaults.** Per-project language, verbosity, and default
+    `speak` guidance (decision 9); decide open question 2 (config layering)
+    with it. Moved out of task 10 on 2026-11-29.
 
 ## Open questions
 
