@@ -196,6 +196,7 @@ needs the gate).
    assign every path setting to its root reusing the deployment inventory;
    resolve the Silero manifest without relying on cwd (former open question
    4). Pure logic plus a handoff for launching from a foreign cwd.
+   Card: `tasks/task-installer-2-path-resolution.md` (proposed 2026-11-29).
 3. **Project manifest and identity.** `.jarvis.local/` creation command,
    `project.toml` parsing, stable id, fail-on-missing. Pure logic.
 4. **Grant store and scope resolution.** App-home approval store bound to id,
