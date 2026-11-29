@@ -4376,7 +4376,7 @@ that a path "is relative to the working directory" (for example
   wrote them, so saving `config.ui.toml` never persists a resolved absolute
   path. The resolved view is a separate object: `runtime_paths(settings)` in
   `src/jarvis/core/runtime_paths.py` returns `RuntimePaths` (journal root,
-  memory root, log directory, MCP token file, personal-proxy topics and
+  memory root, log directory, MCP token file, the project grant store, personal-proxy topics and
   public-names files, every sound cue, the per-language Piper paths, the UI
   config file). It is resolved once per run: `run()` needs the log directory
   and the sound cue files before an app can be built, so it resolves the paths
@@ -4424,12 +4424,15 @@ the rest do not import `jarvis.project`; later tasks (grants, `--workspace`)
 build on it.
 
 - **Model.** A project is a directory whose root holds
-  `.jarvis.local/project.toml`. `ProjectManifest(root, id, name)` in
-  `src/jarvis/project/manifest.py` is frozen; `root` is the canonical
-  directory (links resolved).
-- **File format.** Exactly one table, strict like the main config; any other
-  table or key is an error naming it (later tasks add their tables only with
-  the code that reads them):
+  `.jarvis.local/project.toml`. `ProjectManifest(root, id, name,
+  requested_scope)` in `src/jarvis/project/manifest.py` is frozen; `root` is
+  the canonical directory (links resolved); `requested_scope` is the
+  normalized `[scope]` request (empty without the table) and grants nothing.
+- **File format.** One required table, `[project]`, and one optional table,
+  `[scope]` (see "Architecture: project grants"); strict like the main config:
+  any other table or key is an error naming it (later tasks add their tables
+  only with the code that reads them). A file without `[scope]` loads exactly
+  as before.
 
   ```toml
   [project]
@@ -4473,6 +4476,157 @@ build on it.
 - **Verification.** Pure tests on tmp directories: `tests/test_project_load.py`,
   `tests/test_project_create.py`, `tests/test_project_find.py`,
   `tests/test_project_cli.py`.
+
+## Architecture: project grants (2026-11-29)
+
+Story `tasks/story-installer-and-workspaces.md`, task 4, decisions 3, 4, 5
+(`tasks/task-installer-4-grant-store.md`). A project asks for the files Jarvis
+may read and the tools it may use; the owner approves the request on the
+command line; the approval lives in the app home. A cloned repository cannot
+grant itself access by shipping its own `project.toml` (the `direnv allow`
+model). This task is pure logic and a CLI: nothing in `app.py`, the MCP mode or
+the tools calls the store or the checks yet (tasks 7, 9 and 13 will).
+
+- **Request.** Optional `[scope]` table of `.jarvis.local/project.toml`, both
+  keys optional, strict (unknown keys refused):
+
+  ```toml
+  [scope]
+  read = ["src/**/*.py", "docs/*.md", "README.md"]
+  tools = ["search_history", "read_history"]
+  ```
+
+  A pattern is a non-empty string of at most 260 characters, relative and
+  `/`-separated: no backslash, no `:` (so no drive), no leading `/`, no
+  empty, `.` or `..` segment (so no trailing `/` either), no control
+  characters (Unicode `Cc`, `Cs`), and `**` only as a whole segment. At most
+  200 patterns. A tool name is a non-empty string of `[A-Za-z0-9_.-]`, at most
+  128 characters, case-sensitive; at most 100 names. A duplicate entry is
+  refused. Every error names the file and the key or entry
+  (`<path>: key 'scope.read[2]' must not have a '..' segment, got '../x'`;
+  `... key 'scope.tools[3]' repeats 'scope.tools[0]'`). The manifest keeps both
+  lists sorted (`RequestedScope` in `project/scope.py`, rules in
+  `project/scope_validation.py`).
+- **Pattern language** (`project/patterns.py`). A pattern matches the file's
+  path relative to the canonical root, `/`-separated. `*` matches any run of
+  characters inside one segment (dot files included), `?` exactly one
+  character, a segment that is exactly `**` zero or more whole segments;
+  everything else is literal (`[`, `+`, `(` have no special meaning). Matching
+  is case-insensitive per character (Python `re.IGNORECASE`, no full case
+  folding). Files only: a pattern that names a directory matches nothing
+  inside it (`src` does not match `src/a.py`; write `src/**`). `docs/**` also
+  matches a file whose whole path is `docs`, since `**` may match zero
+  segments. Matching walks sets of pattern positions, so repeated `**` cannot
+  blow up.
+- **Always denied** (`project/deny_list.py`, fixed constant, not
+  configurable): any path with a `.jarvis.local` or `.git` segment (at any
+  depth, so a nested repository or a vendored checkout is covered too; a file
+  called `.git`, the pointer a worktree has, counts), and any file whose name
+  matches `.env*`, `*.pem`, `*.key`, `id_rsa*`, `*.pfx`. Case-insensitive;
+  name-based only (no `.gitignore` handling, no content inspection). No
+  pattern and no approval overrides it. A directory named `.env` is not
+  denied, only files called `.env*`.
+- **Request hash** (`project/scope_hash.py`). SHA-256 (hex) of
+  `json.dumps({"format": 1, "read": sorted(set(read)), "tools":
+  sorted(set(tools))}, sort_keys=True, separators=(",", ":"))`. Order in the
+  file does not change it; any added, removed or edited entry does (a
+  pattern differing only by case is a different entry). Changing the format
+  bumps `REQUEST_FORMAT_VERSION`, which invalidates every stored approval.
+- **Store.** `project_grants.json` in the config directory (the app home in
+  production), resolved as the `RuntimePaths.project_grants_file` field of
+  `runtime_paths(settings)`; there is no config key. It is listed in
+  `.gitignore`. Format (`project/grant_store.py`, file access in
+  `project/grant_store_file.py`):
+
+  ```json
+  {"version": 1, "projects": {"<project id>": {
+    "root": "<canonical project root>", "request_hash": "<64 hex>",
+    "read": ["README.md"], "tools": ["read_history"],
+    "approved_at": "2026-11-29T12:00:00+00:00"}}}
+  ```
+
+  One record per project id: the canonical root, the hash of the approved
+  request, the approved (sorted) patterns and tools, the approval time (UTC).
+  Writing goes to a temporary sibling and `os.replace`, so a reader sees the
+  old file or the new one. A missing file is an empty store. An unreadable or
+  invalid file (bad JSON, unknown version or key, a relative root, an invalid
+  pattern or tool, unsorted lists, a hash that does not match the approved
+  lists) is a `GrantStoreError` naming the file and the record, and is never
+  treated as empty; the commands leave such a file untouched. Every change
+  (`update_grant_store`) holds an exclusive cross-process lock around the
+  whole read, change and write, so concurrent `grant` and `revoke` commands
+  serialize and a stale copy can never overwrite a newer one (for example
+  resurrect a record that a concurrent `revoke` just removed). The lock
+  (`project/grant_store_lock.py`) is an operating-system byte-range lock
+  (`msvcrt.locking` on Windows, `fcntl.flock` elsewhere) on the dedicated
+  file `project_grants.json.lock` next to the store, not the existence of
+  that file: the system releases it when the holding process dies, so a
+  crash cannot leave a stale lock that blocks later commands (the empty lock
+  file may stay on disk and is listed in `.gitignore`). A writer waits up to
+  10 seconds, then fails with a `GrantStoreError` naming the lock file. A
+  reader needs no lock because a write is one `os.replace`.
+- **Effective grant** (`project/grants.py`). `effective_grant(manifest, store)`
+  returns an `EffectiveGrant` with one state: `APPROVED` (carries the approved
+  patterns and tools), `NOT_APPROVED` (no record for the id), `CHANGED` (the
+  request hash differs; `changes` lists patterns and tools added and removed
+  relative to the approval), `MOVED` (the stored root differs from the
+  canonical root; `approved_root` carries the old one). When both differ the
+  state is `MOVED` and `changes` is filled too. Deny by default: the approved
+  scope of any state but `APPROVED` is empty. Reordering entries keeps the
+  approval.
+- **Read check** (`project/read_check.py`). `may_read(grant, path)` returns a
+  `ReadDecision` (truthy only when allowed; `.resolved` is the link-followed
+  file to read; a refusal has a `ReadRefusal` and a message naming the path and
+  the reason). A relative path is relative to the project root, never to the
+  working directory. Order: grant not `APPROVED`; resolve with `Path.resolve`
+  (follows symbolic links and Windows junctions; an unresolvable path is
+  refused); not inside the canonical root (also via a link or `..`); not a
+  regular file (directory, missing, special file); always denied; matches no
+  approved pattern. The always-deny and pattern checks use the path the link
+  resolves to, so a link to `.env` is denied and a link inside the root is
+  judged as its target. The check runs per read: files added later that match
+  are covered, a link added later that points out is refused. A consumer
+  must read the decision's `resolved` path, not the path it asked about.
+  Outside the threat model (decision 4 is about a cloned repository granting
+  itself access): hard links inside the root (a name inside the root that
+  shares its data with a file elsewhere) and a check-then-open swap by a
+  local process that replaces a file or link between the check and the read;
+  such a process can already read the files without Jarvis.
+- **Tool check.** `may_use_tool(grant, name)` is true only for an approved
+  name of an `APPROVED` grant. Rule for the consumers that come later: inside
+  a project a tool is usable only if it is globally enabled in the Control
+  Center AND granted here; a grant never turns on a tool that is off. Nothing
+  enforces this at runtime yet.
+- **Commands** (`project/grant_commands.py`, `python -m jarvis.project`).
+  `grant <dir>` loads the project strictly, scans it (`project/grant_scan.py`)
+  and prints the name, id, canonical root, each pattern with the number of
+  files it matches now (files removed by the always-deny list are not counted),
+  the files the deny list excluded (first 20), the tools, and, when an approval
+  exists, its time and what differs (added and removed patterns and tools,
+  moved root). If a pattern reaches a file or directory link that resolves
+  outside the root (symbolic link or junction; a directory link counts when a
+  pattern could match something below it), `grant` refuses, names each such
+  path and its target on stderr, and stores nothing. Otherwise it asks to type
+  `yes`: only a line that is exactly `yes` (surrounding whitespace ignored,
+  lowercase) stores the approval; anything else, including end of input,
+  stores nothing. There is no flag that skips the question. `revoke <dir>`
+  removes the record (and reports when there was none). `status <dir>` prints
+  the effective state and, when it is not `APPROVED`, why. Exit codes: 0
+  success (`status` reports every state with 0), 1 error or refusal, 2
+  approval declined. The scan walks real directories only; a reparse point
+  that redirects nowhere (a cloud placeholder) is treated as an ordinary file
+  or directory. The commands need the app home's store path, so they call
+  `load_settings()` (the default config, `<app home>/config.toml`) and
+  `runtime_paths`; `init` does not touch the settings. A broken config is an
+  error, not a fallback. Input, output, the store path and the clock are
+  injectable (`main(argv, stdin=, stdout=, stderr=, grants_file=, now=)`).
+- **Verification.** Pure tests on tmp directories:
+  `tests/test_project_scope.py`, `test_project_patterns.py`,
+  `test_project_deny_list.py`, `test_project_grant_store.py`,
+  `test_project_grants.py`, `test_project_read_check.py`,
+  `test_project_grant_scan.py`, `test_project_grant_cli.py`. Tests that need a
+  symbolic link skip when the environment may not create one (Windows without
+  the privilege); junction tests run on Windows.
 
 ## Architecture: session project label (2026-11-29)
 

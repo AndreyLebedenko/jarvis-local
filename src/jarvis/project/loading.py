@@ -10,7 +10,9 @@ from jarvis.project.manifest import (
     manifest_file,
     name_problem,
 )
+from jarvis.project.scope_validation import parse_scope
 
+_TOP_LEVEL_KEYS = ("project", "scope")
 _PROJECT_KEYS = ("id", "name")
 
 
@@ -19,12 +21,14 @@ def load_project(root: Path) -> ProjectManifest:
     parent directories (see find_project for that)."""
     root = Path(root).resolve()
     path = _require_manifest_file(root)
-    project = _project_table(_read_document(path), path)
+    document = _read_document(path)
+    project = _project_table(document, path)
     project_id = _string_key(project, "id", path)
     name = _string_key(project, "name", path)
     _require_valid(path, "project.id", project_id, id_problem(project_id))
     _require_valid(path, "project.name", name, name_problem(name))
-    return ProjectManifest(root=root, id=project_id, name=name)
+    scope = parse_scope(document.get("scope"), path)
+    return ProjectManifest(root=root, id=project_id, name=name, requested_scope=scope)
 
 
 def _require_manifest_file(root: Path) -> Path:
@@ -50,7 +54,7 @@ def _read_document(path: Path) -> dict[str, Any]:
 
 def _project_table(document: dict[str, Any], path: Path) -> dict[str, Any]:
     for key in document:
-        if key != "project":
+        if key not in _TOP_LEVEL_KEYS:
             raise ProjectError(f"{path}: unknown key '{key}'")
     project = document.get("project")
     if not isinstance(project, dict):

@@ -158,7 +158,7 @@ def test_unknown_subtable_of_project_is_named(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("extra", "key"), [("[scope]\nx = 1\n", "scope"), ("top = 1\n", "top")]
+    ("extra", "key"), [("[voice]\nx = 1\n", "voice"), ("top = 1\n", "top")]
 )
 def test_unknown_top_level_key_is_named(tmp_path: Path, extra: str, key: str) -> None:
     write_manifest_text(tmp_path, extra + valid_manifest_text())

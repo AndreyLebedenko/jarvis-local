@@ -18,6 +18,8 @@ from jarvis.core.config import (
     SoundCueSettings,
 )
 
+PROJECT_GRANTS_FILE_NAME = "project_grants.json"
+
 
 @dataclass(frozen=True)
 class PiperPaths:
@@ -34,6 +36,7 @@ class RuntimePaths:
     memory_root: Path
     log_directory: Path
     mcp_token_file: Path
+    project_grants_file: Path
     personal_proxy_topics_file: Path
     personal_proxy_public_names_file: Path
     sound_cues: Mapping[str, Path]
@@ -75,6 +78,7 @@ def runtime_paths(settings: Settings) -> RuntimePaths:
         mcp_token_file=resolve_path(
             root, settings.mcp_mode.token_file, "[mcp_mode].token_file"
         ),
+        project_grants_file=root / PROJECT_GRANTS_FILE_NAME,
         personal_proxy_topics_file=resolve_path(
             root, proxy.topics_file, "[personal_proxy].topics_file"
         ),
