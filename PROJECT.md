@@ -1656,7 +1656,7 @@ The corrected human-run experiment is recorded in
 
 Human-run, one listener, `manual/manual_check_silero_v5_question_intonation.py`
 (rounds 1-3, model `v5_6_ru`, voices xenia, eugene, baya, aidar). The record and
-the decisions are in `tasks/story-silero-v5-emphasis-markers.md`.
+the decisions are in `tasks/done/story-silero-v5-emphasis-markers.md`.
 
 - The marker `*word*` (announced for the question model of Silero v5, which the
   announcement ties to `v5_4_ru`) works on `v5_6_ru` in questions and in
@@ -1908,7 +1908,7 @@ Modules (each an event-bus participant; no direct module-to-module calls):
   Russian part before the Latin run stops being a question (verified with
   `SpeechUnitBuffer`: "Ты *читал* про *Python*?" becomes "Ты *читал* про *" and
   "Python*?"); the two-marker question pattern holds for an all-Cyrillic
-  sentence. Story: `tasks/story-silero-v5-emphasis-markers.md`.
+  sentence. Story: `tasks/done/story-silero-v5-emphasis-markers.md`.
 - `capture.py` — mss screenshots; hotkey-triggered; modes: full screen and
   region select; publishes png to the bus for inclusion in the next request.
 - `sound_cues.py` — synthesizes placeholder cue tones (pure math, offline,

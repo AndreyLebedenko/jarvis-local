@@ -1,7 +1,7 @@
 # Task 3: Provenance wiring
 
 **Status:** Completed.
-**Story:** `tasks/story-silero-v5-emphasis-markers.md` (decision B: markers
+**Story:** `tasks/done/story-silero-v5-emphasis-markers.md` (decision B: markers
 only from the caller's `spoken_text`).
 **Predecessor:** `tasks/done/task-silero-emphasis-2-engine-boundary.md`.
 
