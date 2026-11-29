@@ -1,7 +1,7 @@
 # Task 2: Silero capability and engine boundary
 
 **Status:** Completed.
-**Story:** `tasks/story-silero-v5-emphasis-markers.md` (decision A: opt-in,
+**Story:** `tasks/done/story-silero-v5-emphasis-markers.md` (decision A: opt-in,
 default off).
 **Predecessor:** `tasks/done/task-silero-emphasis-1-normalizer.md`.
 

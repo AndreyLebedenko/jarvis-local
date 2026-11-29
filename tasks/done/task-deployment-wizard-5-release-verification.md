@@ -1,9 +1,9 @@
 # Task: Deployment Wizard 5 - documentation and release verification
 
-Status: In progress, 2026-11-24. Documentation and release handoff prepared.
+Status: Completed.
 Story: `story-deployment-wizard.md`, task 5.
 Predecessor: `task-deployment-wizard-4-windows-ui.md`.
-Windows procedure: `deployment-wizard-release-handoff.md`.
+Windows procedure: `tasks/done/deployment-wizard-release-handoff.md`.
 
 ## Boundary
 
@@ -32,3 +32,7 @@ source hash.
 The owner reported a successful normal-path wizard run while reviewing task 4.
 That report did not include the release hash comparison. The results template
 in `deployment-wizard-release-handoff.md` records the remaining Windows evidence.
+
+On 2026-11-29 the owner reported that the Windows release check of the
+wizard passed and everything works as expected. The owner gave no
+per-step values for the results template, so it stays unfilled.

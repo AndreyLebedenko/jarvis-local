@@ -1,7 +1,7 @@
 # Story: Jarvis Deployment Wizard
 
-Status: In progress, 2026-11-24. Tasks 1-4 are complete. Documentation and
-release verification (task 5) are pending. No release version assigned.
+Status: Completed. All five tasks are complete; the owner confirmed the
+Windows release check on 2026-11-29. No release version assigned.
 
 Related work: `story-installer-and-workspaces.md`. Its completed bootstrap
 installer is the foundation for this story. Its workspace tasks retain their
@@ -78,23 +78,23 @@ supported local inputs are copied by value when needed by the new installation.
 
 ## Acceptance criteria
 
-- [ ] The wizard opens without a destination `.venv`, and both deployment modes
+- [x] The wizard opens without a destination `.venv`, and both deployment modes
   produce a runnable Jarvis home from both supported source types.
-- [ ] Clean mode creates default settings and an empty journal and memory,
+- [x] Clean mode creates default settings and an empty journal and memory,
   even when the source contains settings and history.
-- [ ] Copy mode preserves session IDs, journal records, attachments, overlays
+- [x] Copy mode preserves session IDs, journal records, attachments, overlays
   and memory at the snapshot boundary. The copied home uses its own storage
   even when the source configured absolute paths or a linked root.
-- [ ] After submitting a message and editing memory in the copy, the test
+- [x] After submitting a message and editing memory in the copy, the test
   message and edit appear there, and the original journal and memory still
   match their pre-run file inventories and hashes.
-- [ ] Deployment rejects a running source in Copy mode, existing destinations,
+- [x] Deployment rejects a running source in Copy mode, existing destinations,
   and paths that would cause supported writes to reach the source. Failure
   messages explain the blocking condition before the installer runs.
-- [ ] A failed installation can be resumed from its completed snapshot.
+- [x] A failed installation can be resumed from its completed snapshot.
   Interruption during snapshot copying and retries against unrelated directories
   are covered by automated tests.
-- [ ] Both entry points use the same mode and validation rules. Automated tests
+- [x] Both entry points use the same mode and validation rules. Automated tests
   cover path planning, snapshot isolation and resume with a fake installer. The
   human-run handoff verifies the wizard, shortcut and real launch on Windows.
 

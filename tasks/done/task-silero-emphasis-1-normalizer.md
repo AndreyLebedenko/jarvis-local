@@ -1,7 +1,7 @@
 # Task 1: Emphasis normalizer and stripper
 
 **Status:** Completed.
-**Story:** `tasks/story-silero-v5-emphasis-markers.md` (approved 2026-11-25).
+**Story:** `tasks/done/story-silero-v5-emphasis-markers.md` (approved 2026-11-25).
 
 ## Summary
 
