@@ -4413,6 +4413,65 @@ that a path "is relative to the working directory" (for example
   Human-run: `tasks/done/task-installer-2-path-resolution-handoff.md`
   (owner: passed, 2026-11-29).
 
+## Architecture: project manifest (2026-11-29)
+
+Story `tasks/story-installer-and-workspaces.md`, task 3
+(`tasks/done/task-installer-3-project-manifest.md`). Nothing in the runtime reads a
+project yet: `app.py`, the config, and the MCP mode do not import
+`jarvis.project`; later tasks (grants, session label, `--workspace`, MCP
+binding) build on it.
+
+- **Model.** A project is a directory whose root holds
+  `.jarvis.local/project.toml`. `ProjectManifest(root, id, name)` in
+  `src/jarvis/project/manifest.py` is frozen; `root` is the canonical
+  directory (links resolved).
+- **File format.** Exactly one table, strict like the main config; any other
+  table or key is an error naming it (later tasks add their tables only with
+  the code that reads them):
+
+  ```toml
+  [project]
+  id = "3f2a...e1"   # 32 lowercase hex chars, uuid4().hex, generated once
+  name = "Jarvis"    # non-empty, no control characters; default: directory name
+  ```
+
+  The name is written with `json.dumps(..., ensure_ascii=False)`, which is a
+  valid TOML basic string for every accepted name (the default
+  `ensure_ascii=True` would emit surrogate-pair escapes for non-BMP
+  characters, which TOML rejects).
+- **Create.** `create_project(target, name=None)` refuses when the target is
+  not an existing directory, lies inside the app home (or is it), the name is
+  invalid, or `.jarvis.local/` already exists in any form (an existing id is
+  never regenerated or adopted). It writes `project.toml` and
+  `.jarvis.local/.gitignore` containing `*`, so the directory ignores itself
+  without touching the project's own `.gitignore` (the venv trick). Creation
+  is all-or-nothing, even against a crash: both files are written into a
+  temporary sibling `.jarvis.local.tmp-<uuid hex>` in the same parent, which
+  is renamed to `.jarvis.local` in one step. An existing path of that name
+  (directory, file, or dangling link) is refused before and again at the
+  rename. On failure only the temporary directory this call made is removed,
+  so a half-written `.jarvis.local/` never exists (only a crash can leave a
+  stray `.jarvis.local.tmp-*` sibling).
+- **Load.** `load_project(root)` is strict and exact: it reads only
+  `root/.jarvis.local/project.toml` and never searches upward. Missing
+  directory or file, malformed TOML, a missing or non-string key, a bad id,
+  an empty or control-character name, and unknown keys each raise
+  `ProjectError` whose message names the file and the key.
+- **Find.** `find_project(start)` resolves `start` and walks up to the
+  filesystem root, returning the first directory that holds a
+  `.jarvis.local/` directory, or None. It returns only the root and does not
+  validate; the caller passes it to `load_project`. This is what the MCP
+  binding (task 6) needs for a caller working in a project subfolder, while
+  a standalone `--workspace <dir>` uses the strict loader.
+- **Command.** `python -m jarvis.project init <dir> [--name <name>]`
+  (`src/jarvis/project/__main__.py`, `main(argv)`): exit 0 and one line with
+  root, name, and id on success; exit 1 and `error: ...` on stderr on
+  failure. It takes no single-instance guard and touches no journal, memory,
+  or config.
+- **Verification.** Pure tests on tmp directories: `tests/test_project_load.py`,
+  `tests/test_project_create.py`, `tests/test_project_find.py`,
+  `tests/test_project_cli.py`.
+
 ## Architecture: deployment (2026-11-24)
 
 The Deployment Wizard CLI is `deploy.cmd -Target <dir> -Mode clean|copy`.
