@@ -140,7 +140,7 @@ Jarvis is not affiliated with Marvel, Disney, or any related trademark owner.
 - Voice guide mode (`--mcp-mode`, see
   [Voice guide mode](#voice-guide-mode---mcp-mode)): a localhost-only,
   token-authenticated MCP server with one tool,
-  `speak(canvas, spoken_text?, guidance?)`. Jarvis speaks a short derivative
+  `speak(canvas, spoken_text?, guidance?, project?)`. Jarvis speaks a short derivative
   guide over the canvas it is given (or the canvas verbatim, or the caller's
   own text), calls queue instead of interrupting, `Ctrl+Alt+I` stops the current
   one and drops the rest of the queue, and each accepted call is journaled as
@@ -744,8 +744,16 @@ claude mcp add -s user --transport http jarvis http://127.0.0.1:47821/mcp --head
 
 The server only ever listens on `127.0.0.1`, and only answers a request that
 carries that token. It is the one MCP tool Jarvis serves,
-`speak(canvas, spoken_text?, guidance?)`; see
+`speak(canvas, spoken_text?, guidance?, project?)`; see
 [Architecture v2.0](PROJECT.md) for what it stores and how it is labeled.
+
+Projects: a client that sends MCP roots (Claude Code does, with its working
+directory) has each answer filed in a Journal session labelled with the project
+that directory belongs to (a folder made with `python -m jarvis.project init
+<dir>`, or inside one); answers from another project, or from a plain
+directory, go to their own sessions. A client without roots may pass the
+optional `project` argument, an absolute directory path inside its project.
+See "Architecture: MCP project binding" in [PROJECT.md](PROJECT.md).
 
 Intonation markers: with a Silero v5 Russian model (for example `v5_6_ru`) and
 `emphasis = true` on `[tts.languages.ru]` (off by default, see

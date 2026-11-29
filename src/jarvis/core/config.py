@@ -537,6 +537,7 @@ class McpModeSettings:
     max_canvas_chars: int = 40000
     max_guidance_chars: int = 2000
     max_spoken_text_chars: int = 8000
+    max_project_chars: int = 1024
     queue_capacity: int = 8
 
 
@@ -1817,6 +1818,7 @@ _MCP_MODE_POSITIVE_INT_FIELDS = (
     "max_canvas_chars",
     "max_guidance_chars",
     "max_spoken_text_chars",
+    "max_project_chars",
     "queue_capacity",
 )
 

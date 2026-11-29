@@ -226,7 +226,8 @@ needs the gate).
    Owner decisions 2026-11-29: a new journal session whenever the canvas's
    project changes; the `project` argument is kept as a fallback for clients
    without roots; standalone `--workspace` moved to task 13.
-   Card: `tasks/task-installer-6-mcp-project-binding.md`.
+   Card: `tasks/task-installer-6-mcp-project-binding.md` (implemented 2026-11-29,
+   human handoff pending).
 7. **Untrusted-text gate.** Turn-level taint, gated `remember` and MCP egress,
    prominent journal and log markers.
 8. **Project notes.** Store, edit, archive with provenance, freshness anchors.

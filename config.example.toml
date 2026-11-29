@@ -645,8 +645,8 @@ max_tool_calls_per_turn = 3
 # Used only when Jarvis is started with --mcp-mode (Jarvis.cmd --mcp-mode).
 # Not the same thing as [mcp] above: [mcp] lists servers Jarvis connects to
 # as a client; this section configures the one local MCP tool Jarvis serves,
-# speak(canvas, spoken_text?, guidance?), which speaks a short voice guide
-# over another assistant's answer. In this mode Jarvis takes no user input
+# speak(canvas, spoken_text?, guidance?, project?), which speaks a short
+# voice guide over another assistant's answer. In this mode Jarvis takes no user input
 # into the model: no microphone, no typed chat, no clipboard or screenshot.
 # The server always binds 127.0.0.1 (there is no host setting). The port is
 # fixed so an MCP client can store the URL; 47821 sits outside the usual
@@ -676,6 +676,9 @@ max_guidance_chars = 2000
 # model, so it is bounded by listening time (8000 characters is several
 # minutes of speech), not by the context window.
 max_spoken_text_chars = 8000
+# Longest project argument (an absolute directory path a client without MCP
+# roots may pass to name the project it works in).
+max_project_chars = 1024
 # Most unfinished calls at once, the one being spoken included; a call over
 # it is refused with a typed error. Calls are spoken one at a time, in order.
 queue_capacity = 8

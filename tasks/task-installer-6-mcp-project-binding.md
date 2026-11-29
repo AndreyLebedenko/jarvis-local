@@ -1,6 +1,9 @@
 # Task: Installer 6 - MCP project binding
 
-**Status:** Approved (owner decisions 1-4, 2026-11-29). Not started.
+**Status:** Implemented and reviewed 2026-11-29 (independent review: no
+blockers; follow-up fixes: the roots capability read is inside the protected
+region, a failed label write drops the session it opened). Awaiting the human
+handoff `manual/installer-6-mcp-project-binding-handoff.md`.
 **Story:** `story-installer-and-workspaces.md`, task 6 (decisions 2, 3, 11;
 open questions 4, 7, 8).
 **Predecessors:** `tasks/done/task-installer-3-project-manifest.md`

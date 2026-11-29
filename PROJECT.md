@@ -4416,10 +4416,10 @@ that a path "is relative to the working directory" (for example
 ## Architecture: project manifest (2026-11-29)
 
 Story `tasks/story-installer-and-workspaces.md`, task 3
-(`tasks/done/task-installer-3-project-manifest.md`). Nothing in the runtime reads a
-project yet: `app.py`, the config, and the MCP mode do not import
-`jarvis.project`; later tasks (grants, session label, `--workspace`, MCP
-binding) build on it.
+(`tasks/done/task-installer-3-project-manifest.md`). Only the MCP mode reads a
+project at runtime (see "Architecture: MCP project binding"); `app.py` and
+the rest do not import `jarvis.project`; later tasks (grants, `--workspace`)
+build on it.
 
 - **Model.** A project is a directory whose root holds
   `.jarvis.local/project.toml`. `ProjectManifest(root, id, name)` in
@@ -4461,7 +4461,7 @@ binding) build on it.
   filesystem root, returning the first directory that holds a
   `.jarvis.local/` directory, or None. It returns only the root and does not
   validate; the caller passes it to `load_project`. This is what the MCP
-  binding (task 6) needs for a caller working in a project subfolder, while
+  binding (task 6) uses for a caller working in a project subfolder, while
   a standalone `--workspace <dir>` uses the strict loader.
 - **Command.** `python -m jarvis.project init <dir> [--name <name>]`
   (`src/jarvis/project/__main__.py`, `main(argv)`): exit 0 and one line with
@@ -4477,8 +4477,9 @@ binding) build on it.
 Story `tasks/story-installer-and-workspaces.md`, task 5
 (`tasks/done/task-installer-5-session-project-label.md`). The journal stays one
 journal; a session may carry one project id, and search prefers that project's
-sessions. Nothing in production sets a label yet except fork inheritance; the
-caller that binds a project (task 6) will use `JournalRecorder.label_session`.
+sessions. Production sets a label in two places: fork inheritance and the MCP
+project binding (task 6), which labels a new session before its first
+external canvas.
 
 - **Label.** Key `project` in `<journal>/<session>/session.json`, value the
   32-hex project id (validated with `id_problem` from `jarvis.project.manifest`).
@@ -4538,6 +4539,84 @@ caller that binds a project (task 6) will use `JournalRecorder.label_session`.
   retrieval legs on real projections, and a scope above the bind limit),
   `tests/test_sql_in_filter.py`, the scope tests in `tests/test_history_tools.py`
   and `tests/main_split/test_main_journal_typed_turns.py`.
+
+## Architecture: MCP project binding (2026-11-29)
+
+Story `tasks/story-installer-and-workspaces.md`, task 6
+(`tasks/task-installer-6-mcp-project-binding.md`), decisions 2, 3, 11. The MCP
+`speak` call carries the caller's project as a value for that one call;
+nothing in the process holds a "current project".
+
+- **Verified fact (probe 2026-11-29): Claude Code exposes MCP roots.** Claude
+  Code 2.1.321 as an HTTP MCP client declares `capabilities.roots =
+  {listChanged: true}` and answers `roots/list` during a tool call with one
+  root, the `file:///` URI of its working directory. It works with
+  `json_response=True` (what `build_speak_mcp` uses) and without it. The SDK
+  call is `await ctx.session.list_roots()` (`mcp` 1.30.0). Other clients were
+  not probed; a client may declare no roots capability. Do not re-litigate.
+- **Context.** `ProjectContext(id, name, root)` (`src/jarvis/project/context.py`)
+  is a frozen value built from a loaded `ProjectManifest`. It travels in
+  `VoiceGuideRequest.project` and in the `project` argument of
+  `JournalRecorder.record_external_canvas`; `None` means no project.
+- **Resolution** (`src/jarvis/mcp_mode/project_binding.py`,
+  `resolve_project`), run in the `speak` handler after the argument checks:
+  the client's declared `roots` capability is checked first
+  (`session.client_params.capabilities.roots`), then `list_roots()` is asked
+  with a 2 second timeout (`ROOTS_TIMEOUT_SECONDS`), on every call, never
+  cached (the caller may change directory). The first root whose URI is
+  `file://` on this machine becomes a local path; `find_project` walks up from
+  it and `load_project` validates the result, in a thread. A path that is not
+  an existing absolute directory gives no project, so a missing folder below a
+  project is not mistaken for that project. Every failure gives `None`: no
+  capability, timeout, error, no usable root, no project found, invalid
+  manifest. An invalid manifest is logged as a warning naming the file; the
+  rest at debug level. The call is never refused because of its project (story
+  open question 4: a caller outside any project gets an unlabelled session).
+- **Fallback argument (decision 2).** `speak` takes an optional `project`: an
+  absolute path of a directory inside the caller's project. It is used only
+  when no usable root exists (no capability, failed or slow `roots/list`, no
+  `file://` root); the same lookup then runs from that path. With a usable
+  root the argument is ignored, even when that root is outside any project,
+  and the result says `project_arg_ignored: true` (like `guidance_ignored`). A
+  relative, non-existent, file, or project-less path gives no project, not an
+  error. A blank argument counts as absent. Longer than `[mcp_mode]
+  max_project_chars` (default 1024) is refused with `project_too_long`, before
+  any roots request.
+- **Result.** The queued result always carries `project`: `{"id", "name"}` or
+  `null`; `root` is not reported.
+- **Routing in MCP mode (decision 1).** For an external canvas the recorder
+  starts a new session whenever the canvas's project differs from the current
+  session's project; "no project" is a value of its own. A new session for
+  project P is labelled (`label_session_project`, and the
+  `SessionProjectLabeled` event) before its first event, as forks are.
+  Consecutive canvases of one project share a session; callers in two
+  projects interleaving produce alternating sessions. The recorder tracks the
+  project id of its current session (set when the label is written, cleared by
+  `end_session` and by every new session, including forks and blank contexts),
+  and one lock covers the decision and the label write so concurrent canvases
+  of one project cannot race into two sessions or write an event ahead of the
+  label. If the label write fails, the call fails like any journal failure and
+  the session it had opened is dropped, so the next canvas, of any project or
+  none, opens a fresh session. The single current
+  session, the deletion guard, and the Journal "active session" are
+  unchanged; other recorder methods (typed and voice turns, proxy events) do
+  not route by project and behave as before, and the label rules of the
+  session-label section hold (set once, forks inherit, blank sessions do not).
+  A resolved project costs one roots round trip before a call is enqueued, so
+  calls of different callers can enter the queue in a different order than
+  they arrived.
+- **Boundary.** Not here: standalone `--workspace` (own card, later), grants,
+  notes, index, voice dictionary, Status Console surface. `root` is carried
+  for the voice dictionary task; nothing reads project files here. No
+  relabelling and no migration. `find_project` has no app-home boundary
+  (story open question 7, decision 4).
+- **Verification.** Pure tests: `tests/test_mcp_mode_project_binding.py`
+  (fake session: capability, timeout, error, roots, argument),
+  `tests/test_mcp_mode_server.py` (real MCP client with a roots callback),
+  `tests/test_mcp_mode_speak.py`, `tests/test_journal_project_routing.py`
+  (routing, label before first event, forks, blank, `end_session`),
+  `tests/test_voice_guide.py`. Human handoff:
+  `manual/installer-6-mcp-project-binding-handoff.md`.
 
 ## Architecture: deployment (2026-11-24)
 
