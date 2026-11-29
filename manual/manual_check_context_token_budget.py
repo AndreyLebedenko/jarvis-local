@@ -34,6 +34,7 @@ from jarvis.core.config import (
     GenerationOptions,
     load_settings,
 )
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.dialog.backend import OllamaBackend
 from jarvis.dialog.thinking_mode import ReasoningLevel
 from jarvis.dialog.tool_presentation import (
@@ -415,7 +416,9 @@ def _case_report(
 
 async def run(output_path: Path, tokenizer_model: Path | None) -> None:
     settings = load_settings()
-    memory_loader = MemoryFileLoader(build_memory_file_specs(settings.memory))
+    memory_loader = MemoryFileLoader(
+        build_memory_file_specs(settings.memory, runtime_paths(settings).memory_root)
+    )
     base_prompt = memory_loader.compose_system_prompt(settings.prompts.system)
     effective_prompt = _compose_effective_system_prompt(
         base_prompt,

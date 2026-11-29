@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Protocol
 from jarvis.audio.speech_emphasis import strip_emphasis
 from jarvis.audio.tts import LazyAsyncLoad
 from jarvis.core.config import PiperTtsSettings
+from jarvis.core.runtime_paths import PiperPaths
 
 if TYPE_CHECKING:
     # Type-only: piper stays a lazily-imported runtime dependency (see
@@ -29,23 +30,22 @@ class VoiceLoader(Protocol):
         model_path: Path,
         config_path: Path,
         use_cuda: bool,
-        espeak_data_dir: str | None,
-        download_dir: str | None,
+        espeak_data_dir: Path | None,
+        download_dir: Path | None,
     ) -> LoadedPiperVoice: ...
 
 
-def resolve_existing_path(path: str | Path, description: str) -> Path:
-    resolved = Path(path)
-    if not resolved.exists():
-        raise FileNotFoundError(f"{description} does not exist: {resolved}")
-    if not resolved.is_file():
-        raise FileNotFoundError(f"{description} is not a file: {resolved}")
-    return resolved
+def require_existing_file(path: Path, description: str) -> Path:
+    if not path.exists():
+        raise FileNotFoundError(f"{description} does not exist: {path}")
+    if not path.is_file():
+        raise FileNotFoundError(f"{description} is not a file: {path}")
+    return path
 
 
-def resolve_piper_config(model_path: Path, config_path: str | Path | None) -> Path:
+def resolve_piper_config(model_path: Path, config_path: Path | None) -> Path:
     if config_path is not None:
-        return resolve_existing_path(config_path, "Piper config file")
+        return require_existing_file(config_path, "Piper config file")
 
     derived = Path(f"{model_path}.json")
     if derived.exists() and derived.is_file():
@@ -60,8 +60,8 @@ def load_piper_voice(
     model_path: Path,
     config_path: Path,
     use_cuda: bool,
-    espeak_data_dir: str | None,
-    download_dir: str | None,
+    espeak_data_dir: Path | None,
+    download_dir: Path | None,
 ):
     from piper.voice import PiperVoice
 
@@ -71,9 +71,9 @@ def load_piper_voice(
         "use_cuda": use_cuda,
     }
     if espeak_data_dir is not None:
-        kwargs["espeak_data_dir"] = espeak_data_dir
+        kwargs["espeak_data_dir"] = str(espeak_data_dir)
     if download_dir is not None:
-        kwargs["download_dir"] = download_dir
+        kwargs["download_dir"] = str(download_dir)
     return PiperVoice.load(**kwargs)
 
 
@@ -105,10 +105,12 @@ class PiperEngine:
     def __init__(
         self,
         route: PiperTtsSettings,
+        paths: PiperPaths,
         *,
         voice_loader: VoiceLoader = load_piper_voice,
     ) -> None:
         self._route = route
+        self._paths = paths
         self._voice_loader = voice_loader
         self._load: LazyAsyncLoad[tuple[LoadedPiperVoice, SynthesisConfig]] = (
             LazyAsyncLoad(route.engine, route.model)
@@ -128,14 +130,14 @@ class PiperEngine:
     def _load_voice(self) -> tuple[LoadedPiperVoice, "SynthesisConfig"]:
         from piper.config import SynthesisConfig
 
-        model_path = resolve_existing_path(self._route.model, "Piper model file")
-        config_path = resolve_piper_config(model_path, self._route.config_path)
+        model_path = require_existing_file(self._paths.model, "Piper model file")
+        config_path = resolve_piper_config(model_path, self._paths.config_path)
         voice = self._voice_loader(
             model_path=model_path,
             config_path=config_path,
             use_cuda=self._route.use_cuda,
-            espeak_data_dir=self._route.espeak_data_dir,
-            download_dir=self._route.download_dir,
+            espeak_data_dir=self._paths.espeak_data_dir,
+            download_dir=self._paths.download_dir,
         )
         synthesis_config = SynthesisConfig(
             speaker_id=self._route.speaker_id,

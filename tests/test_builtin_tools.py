@@ -56,7 +56,7 @@ def _provider(
 async def test_builtin_provider_registers_reserved_local_tools(tmp_path) -> None:
     bus = EventBus()
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     _, provider = _provider(bus, repository)
     registry = ToolRegistry()
@@ -74,7 +74,7 @@ async def test_builtin_reasoning_tool_changes_state_through_dispatch(tmp_path) -
     bus = EventBus()
     events = await _collect(bus, ReasoningLevelChanged)
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     state, provider = _provider(bus, repository)
     registry = ToolRegistry()
@@ -100,7 +100,7 @@ async def test_builtin_reasoning_tool_rejects_invalid_level_without_state_change
 ) -> None:
     bus = EventBus()
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     state, provider = _provider(bus, repository)
 
@@ -115,7 +115,7 @@ async def test_builtin_reasoning_tool_redundant_set_succeeds_without_event(
 ) -> None:
     bus = EventBus()
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     state, provider = _provider(bus, repository)
     await state.set_level(ReasoningLevel.LOW, source="UI")
@@ -133,7 +133,7 @@ async def test_builtin_memory_tool_appends_to_empty_and_non_empty_file(
 ) -> None:
     bus = EventBus()
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     _, provider = _provider(bus, repository)
 
@@ -157,7 +157,7 @@ async def test_builtin_memory_tool_appends_to_empty_and_non_empty_file(
 async def test_builtin_memory_tool_replaces_self_file(tmp_path) -> None:
     bus = EventBus()
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     repository.write(MemoryFileId.SELF, "old")
     _, provider = _provider(bus, repository)
@@ -180,7 +180,7 @@ async def test_builtin_memory_tool_replace_missing_file_reports_empty_backup(
 ) -> None:
     bus = EventBus()
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     _, provider = _provider(bus, repository)
 
@@ -198,7 +198,7 @@ async def test_builtin_memory_tool_replace_missing_file_reports_empty_backup(
 async def test_builtin_memory_tool_rejects_over_cap_without_writing(tmp_path) -> None:
     bus = EventBus()
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path), memory_max_chars=10))
+        build_memory_file_specs(MemorySettings(memory_max_chars=10), tmp_path)
     )
     repository.write(MemoryFileId.MEMORY, "old")
     _, provider = _provider(bus, repository)
@@ -218,7 +218,7 @@ async def test_builtin_memory_tool_rejects_over_cap_replace_without_backup(
 ) -> None:
     bus = EventBus()
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path), memory_max_chars=3))
+        build_memory_file_specs(MemorySettings(memory_max_chars=3), tmp_path)
     )
     repository.write(MemoryFileId.MEMORY, "old")
     _, provider = _provider(bus, repository)
@@ -237,7 +237,7 @@ async def test_builtin_memory_tool_rejects_over_cap_replace_without_backup(
 async def test_builtin_memory_tool_rejects_empty_content(tmp_path) -> None:
     bus = EventBus()
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     _, provider = _provider(bus, repository)
 
@@ -251,8 +251,7 @@ async def test_builtin_memory_tool_rejects_empty_content(tmp_path) -> None:
 
 async def test_builtin_memory_tool_uses_repository_writer_seam() -> None:
     calls: list[tuple[Path, str]] = []
-    settings = MemorySettings(root="memory-root")
-    specs = build_memory_file_specs(settings)
+    specs = build_memory_file_specs(MemorySettings(), Path("memory-root"))
     repository = MemoryFileRepository(
         specs,
         reader=lambda path: "old persona"
@@ -330,7 +329,7 @@ _WIDE = LanCameraSource(
 
 async def test_camera_tool_without_a_source_uses_the_default_one(tmp_path) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     backend = _CameraBackend()
     provider = _camera_provider(repository, sources=(_DESK, _WIDE), backend=backend)
@@ -347,7 +346,7 @@ async def test_camera_tool_captures_the_named_source_and_reports_its_boundary(
     tmp_path,
 ) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     backend = _CameraBackend()
     provider = _camera_provider(repository, sources=(_DESK, _WIDE), backend=backend)
@@ -365,7 +364,7 @@ async def test_camera_tool_answers_an_unknown_source_with_the_catalogue(
     tmp_path,
 ) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     failures: list[str] = []
 
@@ -393,7 +392,7 @@ async def test_camera_tool_refuses_every_source_while_the_privacy_switch_is_off(
     tmp_path,
 ) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     backend = _CameraBackend()
     provider = _camera_provider(
@@ -411,7 +410,7 @@ async def test_camera_tool_declaration_lists_every_source_for_the_model(
     tmp_path,
 ) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     provider = _camera_provider(
         repository, sources=(_DESK, _WIDE), backend=_CameraBackend()
@@ -429,7 +428,7 @@ async def test_camera_tool_declaration_lists_every_source_for_the_model(
 
 async def test_camera_tool_rejects_arguments_it_does_not_understand(tmp_path) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     backend = _CameraBackend()
     provider = _camera_provider(repository, sources=(_DESK,), backend=backend)
@@ -459,7 +458,7 @@ def _reporting_provider(
 
 async def test_builtin_memory_tool_reports_a_successful_write(tmp_path) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     provider, outcomes = _reporting_provider(repository)
 
@@ -472,7 +471,7 @@ async def test_builtin_memory_tool_reports_a_successful_write(tmp_path) -> None:
 
 async def test_builtin_memory_tool_reports_a_write_refused_for_size(tmp_path) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path), memory_max_chars=5))
+        build_memory_file_specs(MemorySettings(memory_max_chars=5), tmp_path)
     )
     provider, outcomes = _reporting_provider(repository)
 
@@ -491,7 +490,7 @@ async def test_builtin_memory_tool_reports_an_io_failure_and_still_raises(
         raise PermissionError(str(path))
 
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path))),
+        build_memory_file_specs(MemorySettings(), tmp_path),
         writer=failing_writer,
     )
     provider, outcomes = _reporting_provider(repository)
@@ -508,7 +507,7 @@ async def test_builtin_memory_tool_reports_nothing_for_a_rejected_request(
     tmp_path,
 ) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path)))
+        build_memory_file_specs(MemorySettings(), tmp_path)
     )
     provider, outcomes = _reporting_provider(repository)
 

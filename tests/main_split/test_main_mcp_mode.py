@@ -37,6 +37,7 @@ from jarvis.core.config import (
 )
 from jarvis.core.lifecycle import WarmupCompleted, WarmupStarted
 from jarvis.core.run_mode import RunMode
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.dialog.voice_guide import (
     VoiceGuideAccepted,
     VoiceGuideRejected,
@@ -208,8 +209,8 @@ def _isolate(app, order: list[str]) -> None:
 
 @pytest.fixture
 def quiet_run(monkeypatch):
-    monkeypatch.setattr(main_module, "configure_logging", lambda settings: None)
-    monkeypatch.setattr(main_module, "ensure_generated", lambda settings: None)
+    monkeypatch.setattr(main_module, "configure_logging", lambda *_: None)
+    monkeypatch.setattr(main_module, "ensure_generated", lambda *_: None)
 
 
 @pytest.fixture
@@ -235,8 +236,11 @@ async def test_mcp_mode_run_composes_the_voice_guide_and_nothing_that_takes_inpu
     _isolate(app, order)
     registered = fake_hotkeys
 
-    def prepare_server(mcp_mode: McpModeSettings, voice_guide, bus) -> _RecordingServer:
+    def prepare_server(
+        mcp_mode: McpModeSettings, token_file, voice_guide, bus
+    ) -> _RecordingServer:
         assert mcp_mode is settings.mcp_mode
+        assert token_file == runtime_paths(settings).mcp_token_file
         assert voice_guide is app.voice_guide
         assert bus is app.bus
         order.append("server prepared")
@@ -302,7 +306,7 @@ async def test_an_mcp_mode_run_without_a_voice_guide_fails_instead_of_serving_no
     _isolate(app, order)
     app.voice_guide = None
 
-    def prepare_server(mcp_mode, voice_guide, bus):
+    def prepare_server(mcp_mode, token_file, voice_guide, bus):
         order.append("server prepared")
 
     with pytest.raises(RuntimeError, match="voice guide"):
@@ -335,7 +339,7 @@ _STARTUP_FAILURES = [
 
 
 def _failing_preparer(error: Exception):
-    def prepare(mcp_mode, voice_guide, bus):
+    def prepare(mcp_mode, token_file, voice_guide, bus):
         raise error
 
     return prepare

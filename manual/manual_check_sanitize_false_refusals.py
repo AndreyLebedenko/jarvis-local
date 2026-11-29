@@ -20,7 +20,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from jarvis.core.config import DEFAULT_CONFIG_PATH, Settings, load_settings
+from jarvis.core.config import Settings, default_config_path, load_settings
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.personal_proxy.check.check_backend import ChatRequest
 from jarvis.personal_proxy.check.ollama_check_backend import OllamaCheckBackend
 from jarvis.personal_proxy.common.visible_text import has_visible_text
@@ -103,9 +104,18 @@ def selected_items(only: str | None) -> list[Item]:
 
 def command_run(args: argparse.Namespace) -> int:
     settings = load_settings(args.config)
-    topics = "" if args.no_topics else read_topics(settings.personal_proxy)
+    paths = runtime_paths(settings)
+    topics = (
+        ""
+        if args.no_topics
+        else read_topics(settings.personal_proxy, paths.personal_proxy_topics_file)
+    )
     public_names = (
-        "" if args.no_public_names else read_public_names(settings.personal_proxy)
+        ""
+        if args.no_public_names
+        else read_public_names(
+            settings.personal_proxy, paths.personal_proxy_public_names_file
+        )
     )
     items = selected_items(args.only)
     trials = asyncio.run(measure(settings, topics, public_names, items, args.repeats))
@@ -127,7 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="call the live local model")
-    run.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+    run.add_argument("--config", type=Path, default=default_config_path())
     run.add_argument("--repeats", type=int, default=DEFAULT_REPEATS)
     run.add_argument("--no-topics", action="store_true")
     run.add_argument("--no-public-names", action="store_true")

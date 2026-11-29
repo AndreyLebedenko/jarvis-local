@@ -30,7 +30,7 @@ def _wav_bytes(seconds: float, amplitude: float) -> bytes:
 
 @pytest.fixture
 def transcript(tmp_path):
-    path = configure_debug_transcript(LoggingSettings(directory=str(tmp_path)))
+    path = configure_debug_transcript(LoggingSettings(), tmp_path)
     yield path
     for handler in logger.handlers:
         handler.close()

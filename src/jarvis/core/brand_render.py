@@ -31,7 +31,7 @@ from jarvis.core.brand_icon import (
     validate_icon_file,
     validate_icon_png,
 )
-from jarvis.core.config import BrandSettings, ConfigError, load_brand
+from jarvis.core.config import BrandSettings, ConfigError, app_home, load_brand
 
 GLYPH_GRAPHITE = "#0A0D14"
 GLYPH_WHITE = "#FFFFFF"
@@ -41,9 +41,7 @@ DISC_MARGIN = 8
 RENDER_TIMEOUT_SECONDS = 30
 DECODE_FAILURE_EXIT_CODE = 2
 DEFAULT_IDENTITY_MESSAGE = "Default identity: nothing to generate"
-RENDER_SCRIPT = (
-    Path(__file__).resolve().parents[3] / "tools" / "generate_brand_icons.ps1"
-)
+RENDER_SCRIPT = app_home() / "tools" / "generate_brand_icons.ps1"
 
 
 class ImageDecodeError(BrandIconError):

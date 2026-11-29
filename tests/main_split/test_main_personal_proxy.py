@@ -256,8 +256,8 @@ async def _until(condition, attempts: int = 400) -> None:
 
 @pytest.fixture
 def quiet_run(monkeypatch):
-    monkeypatch.setattr(main_module, "configure_logging", lambda settings: None)
-    monkeypatch.setattr(main_module, "ensure_generated", lambda settings: None)
+    monkeypatch.setattr(main_module, "configure_logging", lambda *_: None)
+    monkeypatch.setattr(main_module, "ensure_generated", lambda *_: None)
     monkeypatch.setattr(main_module, "wire_status_console", lambda *args: [])
 
 

@@ -651,7 +651,7 @@ async def test_a_length_stop_is_warned_once_for_a_direct_iter_chat_consumer(capl
 
 
 async def test_every_request_is_recorded_when_the_transcript_is_installed(tmp_path):
-    path = configure_debug_transcript(LoggingSettings(directory=str(tmp_path)))
+    path = configure_debug_transcript(LoggingSettings(), tmp_path)
     lines = [
         {"message": {"content": "Слышу вас"}, "done": False},
         {"message": {"content": ""}, "done": True, "eval_count": 7},
@@ -694,7 +694,7 @@ async def test_a_request_records_nothing_without_the_transcript(tmp_path):
 async def test_a_failed_request_still_leaves_a_record(tmp_path):
     """The case the transcript exists for. A backend error must not also
     cost the evidence of what was sent."""
-    path = configure_debug_transcript(LoggingSettings(directory=str(tmp_path)))
+    path = configure_debug_transcript(LoggingSettings(), tmp_path)
 
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("Ollama is not running")

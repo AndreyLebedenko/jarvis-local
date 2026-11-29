@@ -14,8 +14,8 @@ from jarvis.memory.files import (
 
 
 def test_memory_prompt_skips_missing_and_empty_files() -> None:
-    settings = MemorySettings(root="unused")
-    specs = build_memory_file_specs(settings)
+    settings = MemorySettings()
+    specs = build_memory_file_specs(settings, Path("unused"))
     reader_values = {
         specs[MemoryFileId.SELF].path: None,
         specs[MemoryFileId.MEMORY].path: "",
@@ -26,8 +26,8 @@ def test_memory_prompt_skips_missing_and_empty_files() -> None:
 
 
 def test_memory_prompt_injects_self_before_memory_with_delimiters() -> None:
-    settings = MemorySettings(root="unused")
-    specs = build_memory_file_specs(settings)
+    settings = MemorySettings()
+    specs = build_memory_file_specs(settings, Path("unused"))
     reader_values = {
         specs[MemoryFileId.SELF].path: "persona",
         specs[MemoryFileId.MEMORY].path: "durable facts",
@@ -46,8 +46,8 @@ def test_memory_prompt_injects_self_before_memory_with_delimiters() -> None:
 
 
 def test_memory_prompt_omits_files_when_include_memory_is_false() -> None:
-    settings = MemorySettings(root="unused")
-    specs = build_memory_file_specs(settings)
+    settings = MemorySettings()
+    specs = build_memory_file_specs(settings, Path("unused"))
     reader_values = {
         specs[MemoryFileId.SELF].path: "persona",
         specs[MemoryFileId.MEMORY].path: "durable facts",
@@ -62,8 +62,8 @@ def test_memory_prompt_omits_files_when_include_memory_is_false() -> None:
 
 
 def test_memory_prompt_preserves_utf8_content() -> None:
-    settings = MemorySettings(root="unused")
-    specs = build_memory_file_specs(settings)
+    settings = MemorySettings()
+    specs = build_memory_file_specs(settings, Path("unused"))
     reader_values = {
         specs[MemoryFileId.SELF].path: "Джарвис говорит коротко.",
         specs[MemoryFileId.MEMORY].path: "Пользователь любит локальность.",
@@ -81,9 +81,10 @@ def test_memory_loader_truncates_over_cap_for_injection_only(tmp_path, caplog) -
     memory_root.mkdir()
     self_path = memory_root / "self.md"
     self_path.write_text("abcdef", encoding="utf-8")
-    settings = MemorySettings(root=str(memory_root), self_max_chars=3)
+    settings = MemorySettings(self_max_chars=3)
     loader = MemoryFileLoader(
-        build_memory_file_specs(settings), logger=logging.getLogger("memory-test")
+        build_memory_file_specs(settings, memory_root),
+        logger=logging.getLogger("memory-test"),
     )
 
     with caplog.at_level(logging.WARNING, logger="memory-test"):
@@ -99,8 +100,8 @@ def test_memory_loader_truncates_over_cap_for_injection_only(tmp_path, caplog) -
 def test_memory_repository_reads_missing_as_empty_and_round_trips_utf8(
     tmp_path,
 ) -> None:
-    settings = MemorySettings(root=str(tmp_path), memory_max_chars=100)
-    repository = MemoryFileRepository(build_memory_file_specs(settings))
+    settings = MemorySettings(memory_max_chars=100)
+    repository = MemoryFileRepository(build_memory_file_specs(settings, tmp_path))
 
     missing = repository.read(MemoryFileId.MEMORY)
     written = repository.write(MemoryFileId.MEMORY, "Память: локально.")
@@ -113,8 +114,8 @@ def test_memory_repository_reads_missing_as_empty_and_round_trips_utf8(
 
 
 def test_memory_repository_rejects_over_cap_without_writing(tmp_path) -> None:
-    settings = MemorySettings(root=str(tmp_path), memory_max_chars=3)
-    repository = MemoryFileRepository(build_memory_file_specs(settings))
+    settings = MemorySettings(memory_max_chars=3)
+    repository = MemoryFileRepository(build_memory_file_specs(settings, tmp_path))
     repository.write(MemoryFileId.MEMORY, "old")
 
     try:
@@ -131,8 +132,8 @@ def test_memory_repository_rejects_over_cap_without_writing(tmp_path) -> None:
 def test_memory_repository_replace_with_backup_keeps_one_previous_version(
     tmp_path,
 ) -> None:
-    settings = MemorySettings(root=str(tmp_path), memory_max_chars=100)
-    repository = MemoryFileRepository(build_memory_file_specs(settings))
+    settings = MemorySettings(memory_max_chars=100)
+    repository = MemoryFileRepository(build_memory_file_specs(settings, tmp_path))
     memory_path = tmp_path / "memory.md"
     backup_path = tmp_path / "memory.md.bak"
     repository.write(MemoryFileId.MEMORY, "old")
@@ -147,8 +148,8 @@ def test_memory_repository_replace_with_backup_keeps_one_previous_version(
 
 
 def test_memory_repository_replace_missing_file_writes_empty_backup(tmp_path) -> None:
-    settings = MemorySettings(root=str(tmp_path), memory_max_chars=100)
-    repository = MemoryFileRepository(build_memory_file_specs(settings))
+    settings = MemorySettings(memory_max_chars=100)
+    repository = MemoryFileRepository(build_memory_file_specs(settings, tmp_path))
 
     written = repository.replace_with_backup(MemoryFileId.MEMORY, "new")
 
@@ -159,8 +160,8 @@ def test_memory_repository_replace_missing_file_writes_empty_backup(tmp_path) ->
 def test_memory_repository_over_cap_replace_leaves_file_and_backup_unchanged(
     tmp_path,
 ) -> None:
-    settings = MemorySettings(root=str(tmp_path), memory_max_chars=3)
-    repository = MemoryFileRepository(build_memory_file_specs(settings))
+    settings = MemorySettings(memory_max_chars=3)
+    repository = MemoryFileRepository(build_memory_file_specs(settings, tmp_path))
     repository.write(MemoryFileId.MEMORY, "old")
 
     try:
@@ -176,10 +177,10 @@ def test_memory_repository_over_cap_replace_leaves_file_and_backup_unchanged(
 
 
 def test_memory_repository_write_uses_injected_atomic_writer() -> None:
-    settings = MemorySettings(root="memory-root")
+    settings = MemorySettings()
     calls: list[tuple[Path, str]] = []
     repository = MemoryFileRepository(
-        build_memory_file_specs(settings),
+        build_memory_file_specs(settings, Path("memory-root")),
         writer=lambda path, content: calls.append((path, content)),
     )
 

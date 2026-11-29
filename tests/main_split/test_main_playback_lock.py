@@ -328,7 +328,7 @@ async def test_shared_playback_lock_prevents_overlapping_device_access(
     crackling/tempo artifacts reported live."""
     from jarvis.audio import sound_cues as sound_cues_module
     from jarvis.audio import tts as tts_module
-    from jarvis.core.config import SoundCueSettings, TtsSettings
+    from jarvis.core.config import TtsSettings
 
     currently_playing = False
 
@@ -360,11 +360,9 @@ async def test_shared_playback_lock_prevents_overlapping_device_access(
             raise AssertionError("This playback-lock test must not synthesize")
 
     tts_output = TtsOutput(TtsSettings(), engine=UnusedEngine(), playback_lock=lock)
-    sound_cues = SoundCuePlayer(
-        SoundCueSettings(thinking=str(cue_path)), playback_lock=lock
-    )
+    sound_cues = SoundCuePlayer({"thinking": cue_path}, playback_lock=lock)
 
     await asyncio.gather(
         tts_output._default_play(b"wav-bytes-placeholder"),
-        sound_cues._default_play_file(str(cue_path)),
+        sound_cues._default_play_file(cue_path),
     )

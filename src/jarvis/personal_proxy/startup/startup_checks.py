@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Protocol
 
 import httpx
@@ -46,16 +47,16 @@ class OllamaTags(Protocol):
     async def get(self, url: str) -> httpx.Response: ...
 
 
-def read_topics(settings: PersonalProxySettings) -> str:
+def read_topics(settings: PersonalProxySettings, path: Path) -> str:
     try:
-        return load_topics(settings)
+        return load_topics(settings, path)
     except TopicsFileError:
         raise ProxyStartupError(StartupFailureKind.TOPICS_FILE) from None
 
 
-def read_public_names(settings: PersonalProxySettings) -> str:
+def read_public_names(settings: PersonalProxySettings, path: Path) -> str:
     try:
-        return load_public_names(settings)
+        return load_public_names(settings, path)
     except PublicNamesFileError:
         raise ProxyStartupError(StartupFailureKind.PUBLIC_NAMES_FILE) from None
 

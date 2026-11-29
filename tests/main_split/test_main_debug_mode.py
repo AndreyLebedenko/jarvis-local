@@ -109,10 +109,11 @@ def test_a_normal_run_says_nothing_about_debug(caplog):
 
 
 def _stop_run_before_the_engine(monkeypatch) -> None:
-    monkeypatch.setattr("jarvis.app.configure_logging", lambda settings: None)
-    monkeypatch.setattr("jarvis.app.ensure_generated", lambda settings: None)
+    monkeypatch.setattr("jarvis.app.configure_logging", lambda *_: None)
+    monkeypatch.setattr("jarvis.app.ensure_generated", lambda *_: None)
     monkeypatch.setattr(
-        "jarvis.app.build_app", lambda settings, run_mode: _raise(_StopBeforeEngine())
+        "jarvis.app.build_app",
+        lambda settings, run_mode, paths: _raise(_StopBeforeEngine()),
     )
 
 
@@ -124,7 +125,7 @@ def test_run_announces_debug_mode_at_startup(monkeypatch):
         "jarvis.app.announce_debug_mode",
         lambda enabled, path=None: announced.append(enabled),
     )
-    monkeypatch.setattr("jarvis.app.configure_debug_transcript", lambda settings: None)
+    monkeypatch.setattr("jarvis.app.configure_debug_transcript", lambda *_: None)
     _stop_run_before_the_engine(monkeypatch)
 
     for debug, console in ((True, object()), (False, None)):
@@ -139,7 +140,7 @@ def test_a_run_without_debug_turns_any_previous_recording_off(monkeypatch, tmp_p
     state, so a second run in the same process inherited the first one's
     sink and kept writing request content with nothing announcing it.
     Off has to be an action, not the absence of the enable call."""
-    configure_debug_transcript(LoggingSettings(directory=str(tmp_path)))
+    configure_debug_transcript(LoggingSettings(), tmp_path)
     assert recording() is True
     _stop_run_before_the_engine(monkeypatch)
 

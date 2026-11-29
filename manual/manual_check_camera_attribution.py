@@ -35,6 +35,7 @@ from jarvis.core.config import (
     DIALOG_PROFILE_BY_REASONING,
     load_settings,
 )
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.dialog.backend import OllamaBackend, ResponseToken
 from jarvis.dialog.thinking_mode import ReasoningLevelState
 from jarvis.dialog.tool_presentation import ToolAwareDialog, build_tool_presentation
@@ -87,7 +88,9 @@ async def run(args: argparse.Namespace) -> int:
     provider = BuiltinToolProvider(
         thinking_mode=ReasoningLevelState(bus),
         memory_file_repository=MemoryFileRepository(
-            build_memory_file_specs(settings.memory)
+            build_memory_file_specs(
+                settings.memory, runtime_paths(settings).memory_root
+            )
         ),
         camera_capture=camera_capture,
         on_camera_capture=on_capture,

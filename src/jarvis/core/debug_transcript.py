@@ -62,7 +62,9 @@ def disable_debug_transcript() -> None:
     logger.setLevel(logging.NOTSET)
 
 
-def configure_debug_transcript(settings: LoggingSettings) -> Path | None:
+def configure_debug_transcript(
+    settings: LoggingSettings, directory: Path
+) -> Path | None:
     """Install the transcript sink. Returns its path, or None if it could
     not be opened - a debug run must fail loudly rather than run silently
     without the recording it was started for, but that decision belongs to
@@ -72,7 +74,6 @@ def configure_debug_transcript(settings: LoggingSettings) -> Path | None:
     previous run's file being written to behind an announcement that says
     nothing is being recorded."""
     disable_debug_transcript()
-    directory = Path(settings.directory)
     try:
         directory.mkdir(parents=True, exist_ok=True)
         handler = RotatingFileHandler(

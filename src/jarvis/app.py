@@ -71,6 +71,7 @@ from jarvis.core.config import (
     PromptSettings,
     ResponseSettings,
     Settings,
+    app_home,
     load_brand,
     load_settings,
 )
@@ -102,6 +103,7 @@ from jarvis.core.lifecycle import (
 from jarvis.core.log_config import configure_logging
 from jarvis.core.model_request_log import LOG_SOURCE, model_request_log_message
 from jarvis.core.run_mode import RunMode, RunModePolicy
+from jarvis.core.runtime_paths import RuntimePaths, runtime_paths
 from jarvis.core.single_instance import (
     ALREADY_RUNNING_EXIT_CODE,
     ALREADY_RUNNING_MESSAGE,
@@ -1784,7 +1786,12 @@ class App:
     # can never disagree about the target file. Overridable per-test so
     # persistence tests never touch the real config.ui.toml (story-v1.9.0
     # task 2 review finding).
-    ui_config_path: Path = DEFAULT_UI_CONFIG_PATH
+    ui_config_path: Path = field(
+        default_factory=lambda: app_home() / DEFAULT_UI_CONFIG_PATH
+    )
+    # The resolved locations of this run, set by build_app(); None only for
+    # test fixtures that construct App(...) directly.
+    paths: RuntimePaths | None = None
     run_mode: RunMode = RunMode.NORMAL
     voice_guide: VoiceGuideService | None = None
     # Set by run() once the personal proxy is prepared; stays None when its
@@ -1868,6 +1875,7 @@ def build_app(
     tts_output: TtsOutput | None = None,
     capture_input: CaptureInput | None = None,
     run_mode: RunMode = RunMode.NORMAL,
+    paths: RuntimePaths | None = None,
 ) -> App:
     """Constructs every module. Does not subscribe anything to the bus -
     see wire(). Hardware-touching modules (audio_input, tts_output,
@@ -1875,6 +1883,7 @@ def build_app(
     AudioInput is still built but stays inert: only run() would open a
     stream, and it never starts the microphone loop in that mode."""
     bus = bus or EventBus()
+    paths = paths or runtime_paths(settings)
     solo_session_state = SoloSessionState(bus)
     backend = backend or OllamaBackend(bus, settings.backend)
     audio_input = audio_input or AudioInput(
@@ -1894,7 +1903,7 @@ def build_app(
     # a second model load (VRAM). Replay reuses the same playback_lock and
     # mute_state so it can neither overlap live speech on the device nor
     # play while speech is globally disabled (story-v1.8.2).
-    tts_engine = build_tts_engine(settings.tts)
+    tts_engine = build_tts_engine(settings.tts, paths.piper)
     tts_output = tts_output or TtsOutput(
         settings.tts,
         engine=tts_engine,
@@ -1911,8 +1920,8 @@ def build_app(
     capture_input = capture_input or CaptureInput(bus, CaptureEngine())
     camera_state = CameraState(settings.camera.enabled)
     camera_capture = CameraCapture(settings.camera, camera_state)
-    sound_cues = SoundCuePlayer(settings.sound_cues, playback_lock=playback_lock)
-    memory_file_specs = build_memory_file_specs(settings.memory)
+    sound_cues = SoundCuePlayer(paths.sound_cues, playback_lock=playback_lock)
+    memory_file_specs = build_memory_file_specs(settings.memory, paths.memory_root)
     memory_loader = MemoryFileLoader(memory_file_specs, logger=logger)
     memory_file_repository = MemoryFileRepository(memory_file_specs)
     thinking_mode = ReasoningLevelState(bus)
@@ -1928,7 +1937,7 @@ def build_app(
         await bus.publish(CameraCaptureFailed, CameraCaptureFailed(source))
 
     tool_registry = ToolRegistry()
-    journal_store = JournalStore(Path(settings.journal.root))
+    journal_store = JournalStore(paths.journal_root)
     session_file_repository = SessionFileRepository(
         journal_store.root,
         config=settings.files,
@@ -2200,6 +2209,8 @@ def build_app(
         replay_player=replay_player,
         run_mode=run_mode,
         voice_guide=voice_guide,
+        ui_config_path=paths.ui_config_file,
+        paths=paths,
     )
 
 
@@ -2996,7 +3007,9 @@ class McpServer(Protocol):
     def start(self) -> asyncio.Task[None]: ...
 
 
-McpServerPreparer = Callable[[McpModeSettings, VoiceGuideService, EventBus], McpServer]
+McpServerPreparer = Callable[
+    [McpModeSettings, Path, VoiceGuideService, EventBus], McpServer
+]
 
 
 async def _start_mcp_mode(
@@ -3014,8 +3027,15 @@ async def _start_mcp_mode(
         return None
     if app.voice_guide is None:
         raise RuntimeError("MCP mode cannot serve without a voice guide")
+    if app.paths is None:
+        raise RuntimeError("MCP mode cannot serve without resolved paths")
     try:
-        server = prepare_mcp_server(settings.mcp_mode, app.voice_guide, app.bus)
+        server = prepare_mcp_server(
+            settings.mcp_mode,
+            app.paths.mcp_token_file,
+            app.voice_guide,
+            app.bus,
+        )
     except MCP_MODE_STARTUP_ERRORS as error:
         await _report_mcp_mode_startup_failure(app, settings.ui.language, error)
         if not keep_running_on_startup_failure:
@@ -3176,9 +3196,12 @@ async def run(
     # configured, not hardcoded.
     require_console_for_personal_proxy(run_mode, live_console, debug)
     settings = settings or load_settings()
-    configure_logging(settings.logging)
+    paths = _paths_for_run(settings, app)
+    configure_logging(settings.logging, paths.log_directory)
     if debug:
-        transcript_path = configure_debug_transcript(settings.logging)
+        transcript_path = configure_debug_transcript(
+            settings.logging, paths.log_directory
+        )
     else:
         # Explicit, not implied by "we did not enable it": the transcript
         # logger is module state that survives a run, so a second run in
@@ -3186,9 +3209,9 @@ async def run(
         disable_debug_transcript()
         transcript_path = None
     announce_debug_mode(debug, transcript_path)
-    ensure_generated(settings.sound_cues)
+    ensure_generated(paths.sound_cues)
 
-    app = _app_for_run_mode(settings, app, run_mode)
+    app = _app_for_run_mode(settings, app, run_mode, paths)
     await _start_history_projection_lifecycle(app)
     if debug:
         await _announce_debug_mode_to_panel(app, settings.ui.language)
@@ -3267,9 +3290,20 @@ async def run(
                 live_console.close()
 
 
-def _app_for_run_mode(settings: Settings, app: App | None, run_mode: RunMode) -> App:
+def _paths_for_run(settings: Settings, app: App | None) -> RuntimePaths:
+    """Logging starts before an app can be built, so run() needs the paths
+    first: a prebuilt app already holds them, otherwise they are resolved here
+    and handed to build_app()."""
+    if app is not None and app.paths is not None:
+        return app.paths
+    return runtime_paths(settings)
+
+
+def _app_for_run_mode(
+    settings: Settings, app: App | None, run_mode: RunMode, paths: RuntimePaths
+) -> App:
     if app is None:
-        return build_app(settings, run_mode=run_mode)
+        return build_app(settings, run_mode=run_mode, paths=paths)
     if app.run_mode is not run_mode:
         raise ValueError(
             f"app was built for run mode {app.run_mode.value}, not {run_mode.value}"

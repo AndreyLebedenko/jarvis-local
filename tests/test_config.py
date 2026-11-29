@@ -623,7 +623,7 @@ def test_backend_stop_rejects_non_string_list_items(tmp_path):
 def test_missing_file_falls_back_to_defaults(tmp_path):
     settings = load_settings(tmp_path / "does-not-exist.toml")
 
-    assert settings == Settings()
+    assert settings == Settings(config_dir=tmp_path.resolve())
 
 
 def test_malformed_toml_raises_config_error(tmp_path):

@@ -654,8 +654,9 @@ max_tool_calls_per_turn = 3
 port = 47821
 # Where the bearer token lives. Created on the first --mcp-mode start and
 # reused across runs; delete the file to rotate the token. A relative path
-# is relative to the working directory, like [journal].root (Jarvis.cmd runs
-# from the project folder). Never commit it: the default is in .gitignore.
+# is relative to the folder that holds this config.toml, like [journal].root,
+# whatever directory Jarvis is started from. Never commit it: the default is
+# in .gitignore.
 token_file = "mcp_mode.token"
 # What Jarvis speaks for a canvas-only call (no spoken_text): "derivative"
 # runs the [generation.voice_guide] pass to speak a short guide over the
@@ -707,9 +708,9 @@ api_key_env = "JARVIS_PERSONAL_PROXY_KEY"
 # would have been sent.
 dry_run = true
 # Plain-text list of topics you never want sent out, one per line, kept
-# locally. A relative path is relative to the working directory, like
-# [journal].root (Jarvis.cmd runs from the project folder). Never commit it:
-# the default is in .gitignore.
+# locally. A relative path is relative to the folder that holds this
+# config.toml, like [journal].root, whatever directory Jarvis is started from.
+# Never commit it: the default is in .gitignore.
 topics_file = "personal_proxy_topics.txt"
 # Plain-text list of public names (for example a scientist or a politician) that
 # the cleaning step must keep as said instead of replacing them with a

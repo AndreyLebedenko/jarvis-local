@@ -14,11 +14,9 @@ working directory - not relative to this script - so this always copies
 the result to the exact repo-root path regardless of where it was
 invoked from, matching what tts.py's _load_model() checks for.
 
-The app itself still needs to be launched with the repo root as its
-working directory for silero_tts() to find the manifest at runtime (see
-tts.py's _ensure_model_cached() docstring) - this is an existing project
-convention (config.toml's default path, sound cue paths, etc.), not a
-new one introduced here.
+At runtime the app loads the model from any working directory: tts_silero.py
+runs silero_tts() inside a scoped change into the app home, where this
+manifest lives.
 
 Usage:
   python setup_tts_model.py [--language ru] [--model v3_1_ru]
@@ -57,9 +55,7 @@ def cache_model(
         shutil.copyfile(produced, repo_target)
         print(f"Copied manifest to {repo_target} (script was run from elsewhere).")
 
-    print("Done. The model is cached locally; tts.py can now run offline")
-    print("as long as it is launched with the repo root as its working")
-    print("directory.")
+    print("Done. The model is cached locally; Jarvis can now run offline.")
 
 
 def main() -> None:

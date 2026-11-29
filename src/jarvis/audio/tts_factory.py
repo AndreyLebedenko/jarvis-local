@@ -1,5 +1,6 @@
 """Composition root for configured TTS engine routes."""
 
+from collections.abc import Mapping
 from typing import Protocol
 
 from jarvis.audio.language_segments import DEFAULT_LANGUAGE, ENGLISH
@@ -12,35 +13,38 @@ from jarvis.core.config import (
     TtsLanguageSettings,
     TtsSettings,
 )
+from jarvis.core.runtime_paths import PiperPaths
 
 _ROUTED_LANGUAGES = (DEFAULT_LANGUAGE, ENGLISH)
 
 
 class EngineBuilder(Protocol):
-    def __call__(self, route: TtsLanguageSettings) -> TtsEngine: ...
+    def __call__(self, language: str, route: TtsLanguageSettings) -> TtsEngine: ...
 
 
-def _build_silero(route: TtsLanguageSettings) -> TtsEngine:
+def _build_silero(language: str, route: TtsLanguageSettings) -> TtsEngine:
     if not isinstance(route, SileroTtsSettings):
         raise TypeError("Silero builder requires SileroTtsSettings")
     return SileroEngine(route)
 
 
-def _build_piper(route: TtsLanguageSettings) -> TtsEngine:
-    if not isinstance(route, PiperTtsSettings):
-        raise TypeError("Piper builder requires PiperTtsSettings")
-    return PiperEngine(route)
+def default_engine_builders(
+    piper_paths: Mapping[str, PiperPaths],
+) -> dict[str, EngineBuilder]:
+    def build_piper(language: str, route: TtsLanguageSettings) -> TtsEngine:
+        if not isinstance(route, PiperTtsSettings):
+            raise TypeError("Piper builder requires PiperTtsSettings")
+        return PiperEngine(route, piper_paths[language])
 
-
-def default_engine_builders() -> dict[str, EngineBuilder]:
     return {
         "silero": _build_silero,
-        "piper": _build_piper,
+        "piper": build_piper,
     }
 
 
 def build_tts_engine(
     settings: TtsSettings,
+    piper_paths: Mapping[str, PiperPaths],
     engine_builders: dict[str, EngineBuilder] | None = None,
 ) -> TtsEngine:
     if settings.languages == {DEFAULT_LANGUAGE: SileroTtsSettings()}:
@@ -58,7 +62,7 @@ def build_tts_engine(
             "use the Silero-only default."
         )
 
-    builders = engine_builders or default_engine_builders()
+    builders = engine_builders or default_engine_builders(piper_paths)
     engines: dict[str, TtsEngine] = {}
     for language, route in settings.languages.items():
         try:
@@ -69,5 +73,5 @@ def build_tts_engine(
                 f"Unsupported TTS engine for configured routing: {route.engine!r}. "
                 f"Available builders: {available}"
             ) from exc
-        engines[language] = builder(route)
+        engines[language] = builder(language, route)
     return BilingualTtsEngine(engines)

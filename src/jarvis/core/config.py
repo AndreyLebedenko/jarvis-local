@@ -46,6 +46,14 @@ from urllib.parse import urlsplit
 
 DEFAULT_CONFIG_PATH = Path("config.toml")
 DEFAULT_UI_CONFIG_PATH = Path("config.ui.toml")
+
+
+def app_home() -> Path:
+    """The installation that holds this package: the editable checkout made by
+    install.cmd, whatever the process working directory is."""
+    return Path(__file__).resolve().parents[3]
+
+
 BUILTIN_TOOL_PROVIDER_NAME = "builtin"
 HISTORY_TOOL_PROVIDER_NAME = "history"
 RESERVED_LOCAL_TOOL_PROVIDER_NAMES = frozenset(
@@ -1050,6 +1058,10 @@ class Settings:
     journal: JournalSettings = field(default_factory=JournalSettings)
     logging: LoggingSettings = field(default_factory=LoggingSettings)
     memory: MemorySettings = field(default_factory=MemorySettings)
+    # The anchor for relative path values, which stay as written so that
+    # saving settings never persists a resolved path; runtime_paths.py
+    # resolves them.
+    config_dir: Path = field(default_factory=app_home)
 
 
 _SECTIONS: dict[str, type] = {
@@ -2448,7 +2460,7 @@ _PROMPT_SECTION_BUILDERS: dict[type, Any] = {
 
 
 def load_settings(
-    path: str | Path = DEFAULT_CONFIG_PATH,
+    path: str | Path | None = None,
     ui_path: str | Path | None = None,
 ) -> Settings:
     """ui_path defaults to sitting next to `path` (same directory,
@@ -2459,7 +2471,7 @@ def load_settings(
     actual cwd instead of the one that actually belongs next to `path`.
     Pass ui_path explicitly to point at a specific file regardless of
     where `path` lives (e.g. to prove one truly does not exist)."""
-    path = Path(path)
+    path = default_config_path() if path is None else Path(path)
     if ui_path is None:
         ui_path = path.with_name(DEFAULT_UI_CONFIG_PATH.name)
     else:
@@ -2480,9 +2492,13 @@ def load_settings(
         )
         for name, cls in _SECTIONS.items()
     }
-    settings = Settings(**kwargs)
+    settings = Settings(**kwargs, config_dir=path.parent.resolve())
     _validate_settings(settings)
     return settings
+
+
+def default_config_path() -> Path:
+    return app_home() / DEFAULT_CONFIG_PATH
 
 
 def _reject_ui_layer_brand(ui_raw: dict[str, Any], ui_path: Path) -> None:
@@ -2494,13 +2510,13 @@ def _reject_ui_layer_brand(ui_raw: dict[str, Any], ui_path: Path) -> None:
 
 
 def load_brand(
-    path: str | Path = DEFAULT_CONFIG_PATH,
+    path: str | Path | None = None,
     ui_path: str | Path | None = None,
 ) -> BrandSettings:
     """Reads only the [brand] table, so a caller that needs the identity
     alone (the already-running message box) cannot fail on an unrelated
     setting. Same layer rules and builder as load_settings()."""
-    path = Path(path)
+    path = default_config_path() if path is None else Path(path)
     ui_path = (
         path.with_name(DEFAULT_UI_CONFIG_PATH.name)
         if ui_path is None

@@ -19,7 +19,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from jarvis.core.config import DEFAULT_CONFIG_PATH, load_settings
+from jarvis.core.config import default_config_path, load_settings
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.personal_proxy.check.ollama_check_backend import OllamaCheckBackend
 from jarvis.personal_proxy.sanitize.sanitize_parsing import parse_sanitize_output
 from jarvis.personal_proxy.sanitize.sanitize_requests import build_sanitize_request
@@ -35,8 +36,13 @@ async def show_replies(
 ) -> None:
     settings = load_settings(config)
     proxy = settings.personal_proxy
-    topics = "" if no_topics else read_topics(proxy)
-    public_names = "" if no_public_names else read_public_names(proxy)
+    paths = runtime_paths(settings)
+    topics = "" if no_topics else read_topics(proxy, paths.personal_proxy_topics_file)
+    public_names = (
+        ""
+        if no_public_names
+        else read_public_names(proxy, paths.personal_proxy_public_names_file)
+    )
     request = build_sanitize_request(
         text, topics, proxy.check_temperature, public_names
     )
@@ -60,7 +66,7 @@ async def show_replies(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("text")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+    parser.add_argument("--config", type=Path, default=default_config_path())
     parser.add_argument("--no-topics", action="store_true")
     parser.add_argument("--no-public-names", action="store_true")
     parser.add_argument("--repeats", type=int, default=DEFAULT_REPEATS)

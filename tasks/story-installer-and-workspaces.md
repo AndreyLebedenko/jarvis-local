@@ -4,8 +4,8 @@
 dialog): a workspace is now a project directory carrying `.jarvis.local/`,
 conversation history is no longer split per workspace, and tasks 2 onward are
 resequenced. Task 1 (`tasks/done/task-installer-1-bootstrap-installer.md`)
-completed 2026-09-27; no later task card is open. First consumer: the MCP
-voice guide (decision 11).
+completed 2026-09-27; task 2 (`tasks/done/task-installer-2-path-resolution.md`)
+completed 2026-11-29. First consumer: the MCP voice guide (decision 11).
 **Created:** 2026-09-26.
 **Origin:** owner planning dialog, 2026-09-26 ("is there an installer, so
 Jarvis can be deployed into any directory?"), which grew into per-project
@@ -28,6 +28,14 @@ connect Jarvis to projects", a `.jarvis.local` directory in the project root).
 
 Recorded 2026-09-26 at commit `df0ba1d`; task 2 re-verifies it, because the
 Deployment Wizard (2026-11-24) and branding work changed path handling since.
+
+Resolved by task 2 (2026-11-29, `PROJECT.md` "Architecture: path resolution"):
+every relative path setting resolves against the config directory (the app home
+in production), the default config is found from the package location, and
+Silero loads from any cwd through a scoped working-directory change around the
+library call. The bullets below are the state before task 2, kept for context.
+Open owner decision from the inventory: `[mcp.servers.*].args` and `.command`
+still inherit the process cwd (see the card's "Inventory").
 
 - The clone location is free: `src/` contains no absolute paths.
 - The launch directory was not free: path-valued settings resolved against the
@@ -196,7 +204,7 @@ needs the gate).
    assign every path setting to its root reusing the deployment inventory;
    resolve the Silero manifest without relying on cwd (former open question
    4). Pure logic plus a handoff for launching from a foreign cwd.
-   Card: `tasks/task-installer-2-path-resolution.md` (proposed 2026-11-29).
+   Card: `tasks/done/task-installer-2-path-resolution.md` (completed 2026-11-29).
 3. **Project manifest and identity.** `.jarvis.local/` creation command,
    `project.toml` parsing, stable id, fail-on-missing. Pure logic.
 4. **Grant store and scope resolution.** App-home approval store bound to id,

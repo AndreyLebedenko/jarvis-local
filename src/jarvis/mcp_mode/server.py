@@ -423,12 +423,12 @@ async def _complete_despite_cancellation(work: Coroutine[Any, Any, None]) -> Non
 
 
 def prepare_mcp_mode_server(
-    settings: McpModeSettings, voice_guide: SpeakQueue, bus: EventBus
+    settings: McpModeSettings, token_file: Path, voice_guide: SpeakQueue, bus: EventBus
 ) -> McpModeServer:
     """Everything that can fail at startup, done synchronously: reads or
     creates the token, binds the configured port, builds the server. Raises
     McpTokenFileError or McpPortUnavailableError."""
-    token = load_or_create_token(Path(settings.token_file))
+    token = load_or_create_token(token_file)
     listener = bind_mcp_listener(settings.port)
     try:
         return McpModeServer(

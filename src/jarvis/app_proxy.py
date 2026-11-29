@@ -36,6 +36,7 @@ CONSOLE_REQUIRED_MESSAGE = (
 )
 TRANSPORT_REQUIRED_MESSAGE = "the personal proxy requires the Status Console transport"
 PLAYER_REQUIRED_MESSAGE = "the personal proxy requires the shared speech player"
+PATHS_REQUIRED_MESSAGE = "the personal proxy requires the resolved runtime paths"
 
 
 def require_console_for_personal_proxy(
@@ -94,8 +95,11 @@ def proxy_host(
         raise RuntimeError(TRANSPORT_REQUIRED_MESSAGE)
     if app.replay_player is None:
         raise RuntimeError(PLAYER_REQUIRED_MESSAGE)
+    if app.paths is None:
+        raise RuntimeError(PATHS_REQUIRED_MESSAGE)
     return ProxyHost(
         settings=settings,
+        paths=app.paths,
         bus=app.bus,
         audio_input=app.audio_input,
         player=app.replay_player,

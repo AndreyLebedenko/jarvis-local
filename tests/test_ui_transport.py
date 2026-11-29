@@ -2596,9 +2596,7 @@ async def test_memory_file_api_reads_missing_and_round_trips_utf8(
     tmp_path: Path,
 ) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(
-            MemorySettings(root=str(tmp_path), memory_max_chars=100)
-        )
+        build_memory_file_specs(MemorySettings(memory_max_chars=100), tmp_path)
     )
     server = UiTransportServer(
         EventBus(),
@@ -2647,7 +2645,7 @@ async def test_memory_file_api_auth_hidden_over_cap_and_invalid_identifier(
     tmp_path: Path,
 ) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path), memory_max_chars=3))
+        build_memory_file_specs(MemorySettings(memory_max_chars=3), tmp_path)
     )
     hidden_server = UiTransportServer(
         EventBus(),
@@ -2733,7 +2731,7 @@ async def test_memory_file_api_reports_read_write_and_refused_write_outcomes(
     tmp_path: Path,
 ) -> None:
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path), memory_max_chars=5))
+        build_memory_file_specs(MemorySettings(memory_max_chars=5), tmp_path)
     )
     bus = EventBus()
     outcomes = await _memory_outcomes(bus)
@@ -2768,7 +2766,7 @@ async def test_memory_file_api_reports_an_io_failure_on_read(
         raise PermissionError(str(path))
 
     repository = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path))),
+        build_memory_file_specs(MemorySettings(), tmp_path),
         reader=failing_reader,
     )
     bus = EventBus()
@@ -4037,7 +4035,7 @@ async def test_no_pushed_block_or_snapshot_ever_carries_the_mcp_token(
     # The real server, built from settings whose token file holds the sentinel,
     # publishes the events the transport is given in production
     # (wire_status_console, pinned by tests/main_split/test_main_wiring.py).
-    settings = McpModeSettings(port=0, token_file=str(token_file))
+    settings = McpModeSettings(port=0)
     startup_failures = (
         McpTokenFileError(token_file, "is empty"),
         McpPortUnavailableError(8765, "address already in use"),
@@ -4059,7 +4057,7 @@ async def test_no_pushed_block_or_snapshot_ever_carries_the_mcp_token(
             serving_mcp_server(
                 bus=bus,
                 build=lambda event_bus: prepare_mcp_mode_server(
-                    settings, FakeVoiceGuide(), event_bus
+                    settings, token_file, FakeVoiceGuide(), event_bus
                 ),
             ) as running,
             aiohttp.ClientSession() as session,

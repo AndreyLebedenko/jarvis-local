@@ -37,6 +37,7 @@ from jarvis.core.config import (
     Settings,
     load_settings,
 )
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.dialog.backend import OllamaBackend
 from jarvis.dialog.thinking_mode import ReasoningLevel
 from jarvis.dialog.time_context import format_time_context
@@ -383,7 +384,9 @@ class LiveRunner:
 
 def _load_factory(config_path: Path) -> tuple[Settings, RequestFactory]:
     settings = load_settings(config_path)
-    loader = MemoryFileLoader(build_memory_file_specs(settings.memory))
+    loader = MemoryFileLoader(
+        build_memory_file_specs(settings.memory, runtime_paths(settings).memory_root)
+    )
     factory = RequestFactory.from_settings(
         settings.generation,
         settings.history,

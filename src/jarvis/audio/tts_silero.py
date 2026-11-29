@@ -1,8 +1,11 @@
 """Silero-specific TTS loading, preprocessing, and synthesis adapter."""
 
 import asyncio
+import os
 import re
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
 
@@ -12,7 +15,7 @@ from num2words import num2words
 from jarvis.audio.speech_emphasis import normalize_emphasis, strip_emphasis
 from jarvis.audio.tts import LazyAsyncLoad
 from jarvis.audio.utils import samples_to_wav_bytes
-from jarvis.core.config import SileroTtsSettings
+from jarvis.core.config import SileroTtsSettings, app_home
 
 _MODELS_MANIFEST_FILENAME = "latest_silero_models.yml"
 _NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
@@ -66,22 +69,13 @@ def ensure_model_cached(
     repo_root: Path | None = None,
 ) -> None:
     """Reject a missing local model before Silero can download it."""
-    repo_root = repo_root or Path(__file__).resolve().parents[3]
+    repo_root = repo_root or app_home()
     repo_manifest = repo_root / _MODELS_MANIFEST_FILENAME
     if not repo_manifest.is_file():
         raise TtsModelNotCachedError(
             f"Silero model manifest is missing: {repo_manifest}. Run "
             "`python setup_tts_model.py` once "
             "(requires network) before starting the offline runtime."
-        )
-
-    if not Path(_MODELS_MANIFEST_FILENAME).exists():
-        raise TtsModelNotCachedError(
-            f"{repo_manifest} exists, but the process's current working "
-            f"directory has no {_MODELS_MANIFEST_FILENAME} - silero_tts() "
-            "looks for it relative to the working directory, not next to "
-            "this file. Launch the app with the repo root as the working "
-            "directory."
         )
 
     from omegaconf import OmegaConf
@@ -193,11 +187,30 @@ class JitSileroModel:
         return audios[0]
 
 
+_working_directory_lock = threading.Lock()
+
+
+@contextmanager
+def _working_directory(path: Path) -> Iterator[None]:
+    """Scoped on purpose: silero_tts() offers no manifest path and reads
+    `latest_silero_models.yml` from the working directory, so the change is
+    confined to that one call and serialized; a process-wide chdir would
+    hide any cwd-relative path that escaped the resolution contract."""
+    with _working_directory_lock:
+        previous = Path.cwd()
+        os.chdir(path)
+        try:
+            yield
+        finally:
+            os.chdir(previous)
+
+
 def load_silero_model(route: SileroTtsSettings) -> LoadedSileroModel:
     import silero
 
     ensure_model_cached(silero, route)
-    loaded = silero.silero_tts(language=route.language, speaker=route.model)
+    with _working_directory(app_home()):
+        loaded = silero.silero_tts(language=route.language, speaker=route.model)
     if len(loaded) == 2:
         model, _metadata = loaded
         return PackageSileroModel(model, route)
