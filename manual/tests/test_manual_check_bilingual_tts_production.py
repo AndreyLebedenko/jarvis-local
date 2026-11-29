@@ -52,8 +52,8 @@ def test_reporting_builders_wrap_every_base_builder():
     settings = _bilingual_settings()
     reports = []
     base = {
-        "silero": lambda route: _FakeEngine(),
-        "piper": lambda route: _FakeEngine(),
+        "silero": lambda language, route: _FakeEngine(),
+        "piper": lambda language, route: _FakeEngine(),
     }
 
     builders = reporting_builders(
@@ -61,7 +61,7 @@ def test_reporting_builders_wrap_every_base_builder():
     )
 
     assert set(builders) == {"silero", "piper"}
-    built = builders["piper"](settings.languages["en"])
+    built = builders["piper"]("en", settings.languages["en"])
     assert isinstance(built, ReportingEngine)
     assert asyncio.run(built.synthesize("Hi.", "en")) == b"Hi."
     assert reports == [("piper", "en", "Hi.")]
@@ -76,11 +76,13 @@ async def test_run_samples_reports_the_configured_engine_per_language_in_text_or
         played.append(audio.decode())
 
     base = {
-        "silero": lambda route: _FakeEngine(),
-        "piper": lambda route: _FakeEngine(),
+        "silero": lambda language, route: _FakeEngine(),
+        "piper": lambda language, route: _FakeEngine(),
     }
     engine = build_tts_engine(
-        settings, reporting_builders(settings, lambda *args: reports.append(args), base)
+        settings,
+        {},
+        reporting_builders(settings, lambda *args: reports.append(args), base),
     )
     assert isinstance(engine, BilingualTtsEngine)
     tts = TtsOutput(settings, engine=engine, play=fake_play)

@@ -1,6 +1,6 @@
 # Task: Installer 2 - path inventory and cwd independence
 
-**Status:** Proposed, 2026-11-29. Not started.
+**Status:** Implemented and reviewed (2026-11-29); human handoff pending.
 **Story:** `story-installer-and-workspaces.md`, task 2 (sequence revised
 2026-11-29).
 **Predecessor:** `tasks/done/task-installer-1-bootstrap-installer.md`.
@@ -140,3 +140,56 @@ Out of scope (later tasks or never here):
 - `python -m pytest`, `ruff check`, and `ruff format --check` pass; the
   handoff is prepared and passes `tools/check_handoff_self_sufficiency.py`.
 - `PROJECT.md` records the contract in the same commit as the change.
+
+## Inventory (2026-11-29, as implemented)
+
+Owning root for every entry below is the **config directory**: the directory of
+the base `config.toml` that was loaded, which is the app home in production
+(`Settings.config_dir`, `core/config.py`; `app_home()` is derived from the
+package location, never from the cwd). Raw values stay in `Settings` as the
+user wrote them; `runtime_paths(settings)` (`core/runtime_paths.py`) resolves
+them once per run (`run()` resolves first because logging and sound cues start
+before an app exists, or reuses the paths of a prebuilt app, and passes them to
+`build_app()`, which stores them as `App.paths`). The composition root and the
+MCP and proxy starts read that one object and hand the resolved `Path` to the
+consumer.
+No consumer joins a configured string against the cwd any more.
+
+| Setting / relative path | Owning root | Resolved at | Consumer |
+| --- | --- | --- | --- |
+| base config, no argument | app home | `default_config_path()` | `load_settings()`, `load_brand()` |
+| `config.ui.toml` (UI layer) | config dir | `path.with_name(...)` in `load_settings`; `RuntimePaths.ui_config_file` | `App.ui_config_path`, `StatusConsoleApi` (default `app_home() / config.ui.toml`) |
+| `.jarvis/` prompt files | config dir | `path.parent / ".jarvis"` in `load_settings` | prompt-reference reader in `core/config.py` |
+| `[journal].root` | config dir | `RuntimePaths.journal_root` | `JournalStore`; every journal db and session-file store derives from `store.root` |
+| `[memory].root` (+ `self_file`, `memory_file` relative to it) | config dir | `RuntimePaths.memory_root` | `build_memory_file_specs(settings, root)` |
+| `[logging].directory` | config dir | `RuntimePaths.log_directory` | `configure_logging`, `configure_debug_transcript` |
+| `[mcp_mode].token_file` | config dir | `RuntimePaths.mcp_token_file` | `prepare_mcp_mode_server` |
+| `[personal_proxy].topics_file`, `.public_names_file` | config dir | `RuntimePaths.personal_proxy_*` | `read_topics`, `read_public_names` (`is_default` still compares the raw value) |
+| `[sound_cues]` (11 files) | config dir | `RuntimePaths.sound_cues` | `ensure_generated`, `SoundCuePlayer` |
+| `[tts.languages.*]` Piper `model`, `config_path`, `espeak_data_dir`, `download_dir` | config dir | `RuntimePaths.piper` | `PiperEngine` via `build_tts_engine(settings, piper_paths)` |
+| `[brand].icon` | app home (explicit `home` argument) | `validate_icon_png(home, ...)` in `core/brand_icon.py` | brand rendering; was never cwd-based, unchanged |
+| `latest_silero_models.yml` | app home | `app_home()` in `audio/tts_silero.py` | `ensure_model_cached`; `silero_tts()` runs inside a scoped chdir to the app home |
+| Silero weights | the installed `silero` package directory | `silero_module.__file__` | `ensure_model_cached` (offline check) |
+| `tools/generate_brand_icons.ps1` | app home | `app_home()` in `core/brand_render.py` | icon renderer |
+| `launcher/assets`, `status_console_ui/` | the installed package | `__file__` | not cwd-based, unchanged |
+
+Not part of this contract:
+
+- A config path given explicitly to `load_settings(path)` is the caller's
+  location (a relative one is relative to the caller's cwd, as for any CLI
+  argument); everything above then follows that file's directory.
+- The launcher keeps its own state under `%LOCALAPPDATA%\JarvisLauncher` and
+  starts the runtime with `cwd=<home>` (`launcher/process.py`); out of scope.
+- Settings that look like names rather than paths: `[personal_proxy].stt_model`,
+  TTS model names.
+
+Open item, needs an owner decision (CLAUDE.md 0.1; not changed here):
+
+- `[mcp.servers.*].command` and `.args` (`tools/mcp_client.py` builds
+  `StdioServerParameters` without `cwd`): the stdio child inherits the process
+  cwd, so a relative script path in `args` still resolves against the cwd of
+  whoever started Jarvis. The argv is opaque (we cannot tell which arguments
+  are paths), and when projects arrive a server may want the project root
+  instead of the app home. Choosing `cwd=<config dir>` would preserve behavior
+  under `Jarvis.cmd` and the tray launcher (both already start in the app
+  home), but it is a decision about ownership, so it is left for the owner.

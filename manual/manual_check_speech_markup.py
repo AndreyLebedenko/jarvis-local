@@ -23,6 +23,7 @@ import time
 from jarvis.audio.tts import TtsOutput
 from jarvis.audio.tts_factory import build_tts_engine
 from jarvis.core.config import load_settings
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.dialog.backend import LatencyMetrics, ResponseComplete, ResponseToken
 
 # A trimmed version of the real marked-up Gemma4 answer, kept verbatim in
@@ -54,7 +55,10 @@ SCRIPTED_TOKENS = [
 
 async def main() -> None:
     settings = load_settings()
-    tts = TtsOutput(settings.tts, engine=build_tts_engine(settings.tts))
+    tts = TtsOutput(
+        settings.tts,
+        engine=build_tts_engine(settings.tts, runtime_paths(settings).piper),
+    )
 
     print("Streaming a marked-up Shakespeare answer through the real")
     print("markup scanner, sentence buffer, Silero synthesis, and speaker")

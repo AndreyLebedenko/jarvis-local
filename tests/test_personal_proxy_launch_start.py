@@ -5,6 +5,7 @@ import pytest
 from jarvis.core.bus import EventBus
 from jarvis.core.config import Settings, UiSettings
 from jarvis.core.lifecycle import WarmupCompleted, WarmupStarted
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.personal_proxy.startup.launch import launch_personal_proxy
 from jarvis.personal_proxy.startup.proxy_assembly import ProxyHost
 from jarvis.personal_proxy.startup.startup_failure import (
@@ -30,8 +31,10 @@ async def _dropped():
 
 
 def _host(bus, language="en"):
+    settings = Settings(ui=UiSettings(language=language))
     return ProxyHost(
-        settings=Settings(ui=UiSettings(language=language)),
+        settings=settings,
+        paths=runtime_paths(settings),
         bus=bus,
         audio_input=None,
         player=None,

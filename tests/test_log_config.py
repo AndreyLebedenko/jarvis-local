@@ -16,9 +16,7 @@ def _fresh_root() -> logging.Logger:
 def test_configure_logging_adds_a_rotating_file_handler(tmp_path):
     root = _fresh_root()
 
-    directory = configure_logging(
-        LoggingSettings(directory=str(tmp_path / "logs")), root=root
-    )
+    directory = configure_logging(LoggingSettings(), tmp_path / "logs", root=root)
 
     file_handlers = [h for h in root.handlers if isinstance(h, RotatingFileHandler)]
     assert len(file_handlers) == 1
@@ -31,7 +29,7 @@ def test_configure_logging_keeps_stream_output_alongside_the_file(tmp_path):
     an addition, not a replacement."""
     root = _fresh_root()
 
-    configure_logging(LoggingSettings(directory=str(tmp_path / "logs")), root=root)
+    configure_logging(LoggingSettings(), tmp_path / "logs", root=root)
 
     stream_handlers = [
         h
@@ -46,9 +44,8 @@ def test_configure_logging_applies_the_configured_rotation_bounds(tmp_path):
     root = _fresh_root()
 
     configure_logging(
-        LoggingSettings(
-            directory=str(tmp_path / "logs"), max_bytes=4096, backup_count=3
-        ),
+        LoggingSettings(max_bytes=4096, backup_count=3),
+        tmp_path / "logs",
         root=root,
     )
 
@@ -60,9 +57,7 @@ def test_configure_logging_applies_the_configured_rotation_bounds(tmp_path):
 def test_configure_logging_writes_records_to_the_file(tmp_path):
     root = _fresh_root()
 
-    directory = configure_logging(
-        LoggingSettings(directory=str(tmp_path / "logs")), root=root
-    )
+    directory = configure_logging(LoggingSettings(), tmp_path / "logs", root=root)
     logging.getLogger("jarvis.test").info("hello from the engine")
     for handler in root.handlers:
         handler.flush()
@@ -81,7 +76,7 @@ def test_configure_logging_degrades_to_stream_only_when_the_path_is_unusable(tmp
     blocker.write_text("not a directory", encoding="utf-8")
     root = _fresh_root()
 
-    directory = configure_logging(LoggingSettings(directory=str(blocker)), root=root)
+    directory = configure_logging(LoggingSettings(), blocker, root=root)
 
     assert directory is None
     assert not [h for h in root.handlers if isinstance(h, RotatingFileHandler)]
@@ -92,9 +87,10 @@ def test_configure_logging_is_idempotent_across_repeated_calls(tmp_path):
     """run() may be entered more than once in a test session, and stacking
     handlers would duplicate every line in the file."""
     root = _fresh_root()
-    settings = LoggingSettings(directory=str(tmp_path / "logs"))
+    settings = LoggingSettings()
+    directory = tmp_path / "logs"
 
-    configure_logging(settings, root=root)
-    configure_logging(settings, root=root)
+    configure_logging(settings, directory, root=root)
+    configure_logging(settings, directory, root=root)
 
     assert len([h for h in root.handlers if isinstance(h, RotatingFileHandler)]) == 1

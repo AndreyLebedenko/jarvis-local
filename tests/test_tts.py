@@ -46,6 +46,7 @@ from jarvis.audio.tts_silero import (
 from jarvis.audio.tts_silero import (
     SileroEngine,
     TtsModelNotCachedError,
+    load_silero_model,
     normalize_numbers,
     transliterate_latin,
 )
@@ -59,6 +60,7 @@ from jarvis.core.lifecycle import (
     ModelRequestStarted,
     SingleLanguageSpeech,
 )
+from jarvis.core.runtime_paths import piper_paths
 from jarvis.dialog.backend import LatencyMetrics, ResponseComplete, ResponseToken
 
 
@@ -259,8 +261,8 @@ async def test_lazy_async_load_caches_and_reraises_same_error_for_concurrent_cal
 
 def test_piper_engine_satisfies_tts_engine_protocol(tmp_path):
     model_path, config_path = _write_piper_model_pair(tmp_path)
-    engine: TtsEngine = PiperEngine(
-        PiperTtsSettings(model=str(model_path), config_path=str(config_path))
+    engine: TtsEngine = _piper_engine(
+        PiperTtsSettings(model=str(model_path), config_path=str(config_path)), tmp_path
     )
 
     assert engine is not None
@@ -311,7 +313,7 @@ async def test_tts_output_keeps_order_when_bilingual_engines_finish_out_of_order
 
 
 def test_build_tts_engine_preserves_default_silero_only_behavior():
-    engine = build_tts_engine(TtsSettings())
+    engine = build_tts_engine(TtsSettings(), {})
 
     assert isinstance(engine, SileroEngine)
 
@@ -327,10 +329,12 @@ def test_build_tts_engine_builds_configured_bilingual_route_with_injected_builde
 
     engine = build_tts_engine(
         settings,
+        {},
         engine_builders={
-            "silero": lambda route: seen.append(("silero", route.model))
+            "silero": lambda language, route: seen.append(("silero", route.model))
             or _FakeEngine(),
-            "piper": lambda route: seen.append(("piper", route.model)) or _FakeEngine(),
+            "piper": lambda language, route: seen.append(("piper", route.model))
+            or _FakeEngine(),
         },
     )
 
@@ -347,7 +351,9 @@ def test_build_tts_engine_rejects_routes_that_do_not_cover_english():
 
     with pytest.raises(ValueError, match="Missing: en"):
         build_tts_engine(
-            settings, engine_builders={"piper": lambda route: _FakeEngine()}
+            settings,
+            {},
+            engine_builders={"piper": lambda language, route: _FakeEngine()},
         )
 
 
@@ -359,19 +365,18 @@ def test_build_tts_engine_accepts_non_default_silero_model():
         }
     )
 
-    engine = build_tts_engine(settings)
+    engine = build_tts_engine(settings, {})
 
     assert isinstance(engine, BilingualTtsEngine)
 
 
 # --- _ensure_model_cached (offline preflight check) ------------------------
 #
-# Two independent things are checked: the manifest/weights exist next to
-# the code (repo_root-relative, via the injectable repo_root param - the
-# real _load_model() call omits it and defaults to this file's own repo
-# root), and the manifest is ALSO visible relative to the process's
-# current working directory (a silero_tts() quirk with no override
-# parameter - see _ensure_model_cached's docstring).
+# The manifest and weights are looked up under the app home, via the
+# injectable repo_root param (the real loader omits it and defaults to
+# app_home()). The process working directory plays no part: silero_tts()
+# reads the manifest from the cwd, so load_silero_model() runs it inside a
+# scoped working-directory change (see the _working_directory tests below).
 
 
 def _write_silero_manifest(path, model: str = "v3_1_ru") -> None:
@@ -387,13 +392,12 @@ tts_models:
     )
 
 
-def test_ensure_model_cached_raises_when_repo_manifest_missing(tmp_path, monkeypatch):
+def test_ensure_model_cached_raises_when_repo_manifest_missing(tmp_path):
     repo_root = tmp_path / "repo"
     model_dir = repo_root / "silero_pkg" / "model"
     model_dir.mkdir(parents=True)
     (model_dir / "v3_1_ru.pt").write_bytes(b"fake")
     # repo_root/latest_silero_models.yml deliberately not created
-    monkeypatch.chdir(repo_root)
 
     with pytest.raises(TtsModelNotCachedError):
         _ensure_model_cached(
@@ -403,13 +407,12 @@ def test_ensure_model_cached_raises_when_repo_manifest_missing(tmp_path, monkeyp
         )
 
 
-def test_ensure_model_cached_raises_when_model_weights_missing(tmp_path, monkeypatch):
+def test_ensure_model_cached_raises_when_model_weights_missing(tmp_path):
     repo_root = tmp_path / "repo"
     repo_root.mkdir()
     _write_silero_manifest(repo_root / "latest_silero_models.yml")
     (repo_root / "silero_pkg").mkdir()
     # model/v3_1_ru.pt deliberately not created
-    monkeypatch.chdir(repo_root)
 
     with pytest.raises(TtsModelNotCachedError):
         _ensure_model_cached(
@@ -419,31 +422,15 @@ def test_ensure_model_cached_raises_when_model_weights_missing(tmp_path, monkeyp
         )
 
 
-def test_ensure_model_cached_raises_when_cwd_lacks_manifest(tmp_path, monkeypatch):
-    repo_root = tmp_path / "repo"
-    (repo_root / "silero_pkg" / "model").mkdir(parents=True)
-    (repo_root / "silero_pkg" / "model" / "v3_1_ru.pt").write_bytes(b"fake")
-    _write_silero_manifest(repo_root / "latest_silero_models.yml")
-
-    launched_from = tmp_path / "elsewhere"
-    launched_from.mkdir()
-    monkeypatch.chdir(launched_from)  # process launched from a different directory
-
-    with pytest.raises(TtsModelNotCachedError):
-        _ensure_model_cached(
-            _FakeSileroModule(repo_root / "silero_pkg"),
-            SileroTtsSettings(),
-            repo_root=repo_root,
-        )
-
-
-def test_ensure_model_cached_passes_when_everything_lines_up(tmp_path, monkeypatch):
+def test_ensure_model_cached_passes_when_cwd_is_not_the_app_home(tmp_path, monkeypatch):
     repo_root = tmp_path / "repo"
     model_dir = repo_root / "silero_pkg" / "model"
     model_dir.mkdir(parents=True)
     (model_dir / "v3_1_ru.pt").write_bytes(b"fake")
     _write_silero_manifest(repo_root / "latest_silero_models.yml")
-    monkeypatch.chdir(repo_root)  # launched from the repo root, as documented
+    launched_from = tmp_path / "elsewhere"
+    launched_from.mkdir()
+    monkeypatch.chdir(launched_from)
 
     _ensure_model_cached(
         _FakeSileroModule(repo_root / "silero_pkg"),
@@ -452,7 +439,21 @@ def test_ensure_model_cached_passes_when_everything_lines_up(tmp_path, monkeypat
     )  # must not raise
 
 
-def test_ensure_model_cached_uses_manifest_asset_name(tmp_path, monkeypatch):
+def test_ensure_model_cached_defaults_to_the_app_home(tmp_path, monkeypatch):
+    app_home_dir = tmp_path / "app_home"
+    model_dir = app_home_dir / "silero_pkg" / "model"
+    model_dir.mkdir(parents=True)
+    (model_dir / "v3_1_ru.pt").write_bytes(b"fake")
+    _write_silero_manifest(app_home_dir / "latest_silero_models.yml")
+    monkeypatch.setattr("jarvis.audio.tts_silero.app_home", lambda: app_home_dir)
+    monkeypatch.chdir(tmp_path)
+
+    _ensure_model_cached(
+        _FakeSileroModule(app_home_dir / "silero_pkg"), SileroTtsSettings()
+    )  # must not raise
+
+
+def test_ensure_model_cached_uses_manifest_asset_name(tmp_path):
     repo_root = tmp_path / "repo"
     model_dir = repo_root / "silero_pkg" / "model"
     model_dir.mkdir(parents=True)
@@ -467,7 +468,6 @@ tts_models:
 """,
         encoding="utf-8",
     )
-    monkeypatch.chdir(repo_root)
 
     _ensure_model_cached(
         _FakeSileroModule(repo_root / "silero_pkg"),
@@ -479,7 +479,7 @@ tts_models:
 async def test_silero_v5_6_route_synthesizes_only_with_cached_weights(
     tmp_path, monkeypatch
 ):
-    monkeypatch.chdir(Path(__file__).resolve().parents[1])
+    monkeypatch.chdir(tmp_path)
     model = Mock()
     model.apply_tts.return_value = torch.zeros(240)
     silero_module = SimpleNamespace(
@@ -495,15 +495,16 @@ async def test_silero_v5_6_route_synthesizes_only_with_cached_weights(
             "en": PiperTtsSettings(model="unused.onnx"),
         }
     )
+    piper = {"en": piper_paths(tmp_path, settings.languages["en"], "[tts.en]")}
 
     with pytest.raises(TtsEngineLoadError, match=r"not cached: .*v5_6_ru\.pt"):
-        await build_tts_engine(settings).synthesize("Привет!", "ru")
+        await build_tts_engine(settings, piper).synthesize("Привет!", "ru")
     silero_module.silero_tts.assert_not_called()
 
     weights = tmp_path / "silero" / "model" / "v5_6_ru.pt"
     weights.parent.mkdir(parents=True)
     weights.touch()
-    audio = await build_tts_engine(settings).synthesize("Привет!", "ru")
+    audio = await build_tts_engine(settings, piper).synthesize("Привет!", "ru")
 
     silero_module.silero_tts.assert_called_once_with(language="ru", speaker="v5_6_ru")
     model.apply_tts.assert_called_once_with(
@@ -514,7 +515,81 @@ async def test_silero_v5_6_route_synthesizes_only_with_cached_weights(
         assert wav_file.getnframes() == 240
 
 
+def _install_fake_silero(monkeypatch, app_home_dir, seen_cwds):
+    (app_home_dir / "silero_pkg" / "model").mkdir(parents=True)
+    (app_home_dir / "silero_pkg" / "model" / "v3_1_ru.pt").write_bytes(b"fake")
+    _write_silero_manifest(app_home_dir / "latest_silero_models.yml")
+
+    def silero_tts(**kwargs):
+        seen_cwds.append(Path.cwd())
+        return Mock(), "example"
+
+    monkeypatch.setitem(
+        sys.modules,
+        "silero",
+        SimpleNamespace(
+            __file__=str(app_home_dir / "silero_pkg" / "__init__.py"),
+            silero_tts=silero_tts,
+        ),
+    )
+    monkeypatch.setattr("jarvis.audio.tts_silero.app_home", lambda: app_home_dir)
+
+
+def test_load_silero_model_calls_silero_inside_the_app_home(tmp_path, monkeypatch):
+    app_home_dir = (tmp_path / "app_home").resolve()
+    launched_from = (tmp_path / "elsewhere").resolve()
+    launched_from.mkdir()
+    seen_cwds: list[Path] = []
+    _install_fake_silero(monkeypatch, app_home_dir, seen_cwds)
+    monkeypatch.chdir(launched_from)
+
+    load_silero_model(SileroTtsSettings())
+
+    assert seen_cwds == [app_home_dir]
+    assert Path.cwd() == launched_from
+
+
+def test_load_silero_model_restores_the_cwd_when_silero_fails(tmp_path, monkeypatch):
+    app_home_dir = (tmp_path / "app_home").resolve()
+    launched_from = (tmp_path / "elsewhere").resolve()
+    launched_from.mkdir()
+    _install_fake_silero(monkeypatch, app_home_dir, [])
+
+    def failing_silero_tts(**kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(sys.modules["silero"], "silero_tts", failing_silero_tts)
+    monkeypatch.chdir(launched_from)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        load_silero_model(SileroTtsSettings())
+
+    assert Path.cwd() == launched_from
+
+
+def test_load_silero_model_rejects_a_missing_model_without_changing_the_cwd(
+    tmp_path, monkeypatch
+):
+    app_home_dir = (tmp_path / "app_home").resolve()
+    launched_from = (tmp_path / "elsewhere").resolve()
+    launched_from.mkdir()
+    seen_cwds: list[Path] = []
+    _install_fake_silero(monkeypatch, app_home_dir, seen_cwds)
+    (app_home_dir / "silero_pkg" / "model" / "v3_1_ru.pt").unlink()
+    monkeypatch.chdir(launched_from)
+
+    with pytest.raises(TtsModelNotCachedError):
+        load_silero_model(SileroTtsSettings())
+
+    assert seen_cwds == []
+    assert Path.cwd() == launched_from
+
+
 # --- PiperEngine ------------------------------------------------------------
+
+
+def _piper_engine(route, root, **kwargs) -> PiperEngine:
+    return PiperEngine(route, piper_paths(root, route, "[tts.test]"), **kwargs)
 
 
 def _write_piper_model_pair(tmp_path):
@@ -538,13 +613,15 @@ def test_piper_engine_constructor_does_not_probe_model_paths(tmp_path):
         config_path=str(tmp_path / "missing.json"),
     )
 
-    engine = PiperEngine(route)
+    engine = _piper_engine(route, tmp_path)
 
     assert engine is not None
 
 
 async def test_piper_engine_reports_missing_model_on_first_synthesis(tmp_path):
-    engine = PiperEngine(PiperTtsSettings(model=str(tmp_path / "missing.onnx")))
+    engine = _piper_engine(
+        PiperTtsSettings(model=str(tmp_path / "missing.onnx")), tmp_path
+    )
 
     with pytest.raises(TtsEngineLoadError, match="Piper model file does not exist"):
         await engine.synthesize("hello", language="en")
@@ -574,7 +651,7 @@ async def test_piper_engine_synthesize_returns_wav_bytes_from_chunk_api(tmp_path
         normalize_audio=False,
         volume=0.8,
     )
-    engine = PiperEngine(route, voice_loader=load_voice)
+    engine = _piper_engine(route, tmp_path, voice_loader=load_voice)
 
     wav_bytes = await engine.synthesize("hello", language="en")
 
@@ -584,7 +661,15 @@ async def test_piper_engine_synthesize_returns_wav_bytes_from_chunk_api(tmp_path
         assert wav_file.getframerate() == 22050
         assert wav_file.readframes(4) == _Int16Bytes([0, 100, -100, 0]).tobytes()
     assert voice.texts == ["hello"]
-    assert load_calls == [(model_path, config_path, True, "espeak-data", "resources")]
+    assert load_calls == [
+        (
+            model_path,
+            config_path,
+            True,
+            tmp_path / "espeak-data",
+            tmp_path / "resources",
+        )
+    ]
     synthesis_config = voice.synthesis_configs[0]
     assert synthesis_config.speaker_id == 3
     assert synthesis_config.length_scale == 0.9
@@ -606,8 +691,9 @@ async def test_piper_engine_synthesize_returns_wav_bytes_from_chunk_api(tmp_path
 async def test_piper_engine_never_receives_an_asterisk(tmp_path, text, expected):
     model_path, config_path = _write_piper_model_pair(tmp_path)
     voice = _FakePiperVoice([_piper_chunk(22050, [0])])
-    engine = PiperEngine(
+    engine = _piper_engine(
         PiperTtsSettings(model=str(model_path), config_path=str(config_path)),
+        tmp_path,
         voice_loader=lambda **kwargs: voice,
     )
 
@@ -627,8 +713,9 @@ async def test_piper_engine_loads_voice_only_once(tmp_path):
         load_count += 1
         return voice
 
-    engine = PiperEngine(
+    engine = _piper_engine(
         PiperTtsSettings(model=str(model_path), config_path=str(config_path)),
+        tmp_path,
         voice_loader=load_voice,
     )
     await engine.synthesize("one", language="en")

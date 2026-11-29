@@ -1,8 +1,10 @@
 import logging
-from pathlib import Path
+from dataclasses import replace
 
 import pytest
 
+from jarvis.core.config import Settings
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.mcp_mode.token import McpTokenFileError, load_or_create_token
 
 
@@ -61,14 +63,21 @@ def test_missing_parent_directories_are_created(tmp_path):
     assert token_file.read_text(encoding="utf-8") == token
 
 
-def test_a_relative_token_path_is_relative_to_the_working_directory(
+def test_a_relative_token_setting_creates_the_token_under_the_config_directory(
     tmp_path, monkeypatch
 ):
-    monkeypatch.chdir(tmp_path)
+    config_dir = tmp_path / "home"
+    config_dir.mkdir()
+    decoy_cwd = tmp_path / "unrelated-cwd"
+    decoy_cwd.mkdir()
+    monkeypatch.chdir(decoy_cwd)
+    settings = replace(Settings(), config_dir=config_dir)
 
-    token = load_or_create_token(Path("mcp_mode.token"))
+    token = load_or_create_token(runtime_paths(settings).mcp_token_file)
 
-    assert (tmp_path / "mcp_mode.token").read_text(encoding="utf-8") == token
+    token_file = config_dir / settings.mcp_mode.token_file
+    assert token_file.read_text(encoding="utf-8") == token
+    assert list(decoy_cwd.iterdir()) == []
 
 
 @pytest.mark.parametrize("content", ["", "   \n\t  "])

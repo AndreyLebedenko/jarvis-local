@@ -29,6 +29,14 @@ connect Jarvis to projects", a `.jarvis.local` directory in the project root).
 Recorded 2026-09-26 at commit `df0ba1d`; task 2 re-verifies it, because the
 Deployment Wizard (2026-11-24) and branding work changed path handling since.
 
+Resolved by task 2 (2026-11-29, `PROJECT.md` "Architecture: path resolution"):
+every relative path setting resolves against the config directory (the app home
+in production), the default config is found from the package location, and
+Silero loads from any cwd through a scoped working-directory change around the
+library call. The bullets below are the state before task 2, kept for context.
+Open owner decision from the inventory: `[mcp.servers.*].args` and `.command`
+still inherit the process cwd (see the card's "Inventory").
+
 - The clone location is free: `src/` contains no absolute paths.
 - The launch directory was not free: path-valued settings resolved against the
   process cwd (`DEFAULT_CONFIG_PATH = Path("config.toml")` in

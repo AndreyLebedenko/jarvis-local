@@ -23,6 +23,7 @@ from jarvis.core.config import (
     Settings,
     TtsLanguageSettings,
     VadSettings,
+    app_home,
     tts_route_field_specs,
     tts_route_values,
     update_ui_config_mcp_enabled,
@@ -725,7 +726,7 @@ class StatusConsoleApi:
         loop: asyncio.AbstractEventLoop | None = None,
         shutdown_event: asyncio.Event | None = None,
         settings: Settings | None = None,
-        ui_config_path: str | Path = DEFAULT_UI_CONFIG_PATH,
+        ui_config_path: str | Path | None = None,
         model_options_source: ModelOptionsSource | None = None,
         microphone_options_source: MicrophoneOptionsSource | None = None,
         mcp_host: McpControl | None = None,
@@ -748,7 +749,11 @@ class StatusConsoleApi:
         self._pending_shutdown = False
         self._settings = settings or Settings()
         self._language = self._settings.ui.language
-        self._ui_config_path = Path(ui_config_path)
+        self._ui_config_path = (
+            app_home() / DEFAULT_UI_CONFIG_PATH
+            if ui_config_path is None
+            else Path(ui_config_path)
+        )
         self._model_options_source = model_options_source or (
             lambda: _default_model_options_source(self._settings.backend.endpoint)
         )

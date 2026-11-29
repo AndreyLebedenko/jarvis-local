@@ -48,6 +48,7 @@ from jarvis.core.config import (
     GenerationOptions,
     load_settings,
 )
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.dialog.backend import OllamaBackend
 from jarvis.dialog.thinking_mode import ReasoningLevel
 from jarvis.journal.transcription import DEFAULT_TRANSCRIPTION_INSTRUCTION
@@ -856,7 +857,7 @@ async def run_experiment(
 ) -> None:
     settings = load_settings()
     base_prompt = MemoryFileLoader(
-        build_memory_file_specs(settings.memory)
+        build_memory_file_specs(settings.memory, runtime_paths(settings).memory_root)
     ).compose_system_prompt(settings.prompts.system)
     configured_system_prompt = _compose_effective_system_prompt(
         base_prompt,

@@ -65,7 +65,7 @@ def _provider(
     bus = EventBus()
     store = store or _store_with_session(tmp_path)
     memory = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path / "memory")))
+        build_memory_file_specs(MemorySettings(), tmp_path / "memory")
     )
     repository = SessionFileRepository(
         store.root,
@@ -108,7 +108,7 @@ def test_provider_registers_all_five_session_file_tools(tmp_path: Path) -> None:
 def test_session_file_tools_absent_without_a_repository(tmp_path: Path) -> None:
     bus = EventBus()
     memory = MemoryFileRepository(
-        build_memory_file_specs(MemorySettings(root=str(tmp_path / "memory")))
+        build_memory_file_specs(MemorySettings(), tmp_path / "memory")
     )
     provider = BuiltinToolProvider(
         thinking_mode=ReasoningLevelState(bus), memory_file_repository=memory

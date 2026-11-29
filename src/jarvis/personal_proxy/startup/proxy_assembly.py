@@ -24,6 +24,7 @@ from jarvis.core.config import (
     PersonalProxySettings,
     Settings,
 )
+from jarvis.core.runtime_paths import RuntimePaths
 from jarvis.personal_proxy.answer.answer_speaker import (
     ReplayAnswerSpeaker,
     SpeechPlayer,
@@ -94,6 +95,7 @@ class ProxyHost:
     """What the application gives the proxy: no module of it is imported here."""
 
     settings: Settings
+    paths: RuntimePaths
     bus: EventBus
     audio_input: AutoPausable
     player: SpeechPlayer
@@ -155,8 +157,10 @@ async def prepare_personal_proxy_runtime(
 ) -> PersonalProxyRuntime:
     seams = seams or ProxySeams()
     proxy = host.settings.personal_proxy
-    topics_text = read_topics(proxy)
-    public_names_text = read_public_names(proxy)
+    topics_text = read_topics(proxy, host.paths.personal_proxy_topics_file)
+    public_names_text = read_public_names(
+        proxy, host.paths.personal_proxy_public_names_file
+    )
     require_usable_key(proxy, seams.environ)
     require_allowed_endpoint(proxy)
     client = seams.make_client(host.settings.backend)

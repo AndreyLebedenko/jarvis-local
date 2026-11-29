@@ -33,7 +33,7 @@ def transcript(tmp_path):
     """Installs the sink and removes it afterwards, so a test never leaves
     the process recording."""
     path = configure_debug_transcript(
-        LoggingSettings(directory=str(tmp_path), max_bytes=100000, backup_count=1)
+        LoggingSettings(max_bytes=100000, backup_count=1), tmp_path
     )
     yield path
     for handler in logger.handlers:
@@ -64,10 +64,7 @@ def test_a_run_that_cannot_open_the_sink_reports_it(tmp_path):
     unwritable = tmp_path / "file-not-a-directory"
     unwritable.write_text("", encoding="utf-8")
 
-    assert (
-        configure_debug_transcript(LoggingSettings(directory=str(unwritable / "logs")))
-        is None
-    )
+    assert configure_debug_transcript(LoggingSettings(), unwritable / "logs") is None
 
 
 def test_the_transcript_never_reaches_the_root_logger(transcript):
@@ -221,7 +218,7 @@ def test_disabling_stops_recording_and_closes_the_file(transcript):
 def test_a_second_run_without_debug_does_not_inherit_the_first_sink(tmp_path):
     """The leak this finding names: run(debug=True) then run(debug=False)
     in one process kept writing request content with nothing saying so."""
-    path = configure_debug_transcript(LoggingSettings(directory=str(tmp_path)))
+    path = configure_debug_transcript(LoggingSettings(), tmp_path)
     begin_exchange(payload_with([{"role": "user", "content": "первый"}])).write()
 
     disable_debug_transcript()
@@ -233,14 +230,11 @@ def test_a_second_run_without_debug_does_not_inherit_the_first_sink(tmp_path):
 def test_a_failed_configure_leaves_nothing_recording(tmp_path):
     """Otherwise the announcement says "records nothing" while writes
     continue into the previous run's file."""
-    old = configure_debug_transcript(LoggingSettings(directory=str(tmp_path)))
+    old = configure_debug_transcript(LoggingSettings(), tmp_path)
     blocked = tmp_path / "file-not-a-directory"
     blocked.write_text("", encoding="utf-8")
 
-    assert (
-        configure_debug_transcript(LoggingSettings(directory=str(blocked / "logs")))
-        is None
-    )
+    assert configure_debug_transcript(LoggingSettings(), blocked / "logs") is None
     assert recording() is False
     assert (
         begin_exchange(payload_with([{"role": "user", "content": "после сбоя"}]))

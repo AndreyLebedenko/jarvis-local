@@ -28,6 +28,7 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 def configure_logging(
     settings: LoggingSettings,
+    directory: Path,
     root: logging.Logger | None = None,
 ) -> Path | None:
     """Install stream and rotating-file handlers; return the log directory.
@@ -49,7 +50,6 @@ def configure_logging(
     if _has_handler(root, RotatingFileHandler):
         return _existing_directory(root)
 
-    directory = Path(settings.directory)
     try:
         directory.mkdir(parents=True, exist_ok=True)
         file_handler = RotatingFileHandler(

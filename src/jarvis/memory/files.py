@@ -150,9 +150,8 @@ class MemoryFileRepository:
 
 
 def build_memory_file_specs(
-    settings: MemorySettings,
+    settings: MemorySettings, root: Path
 ) -> dict[MemoryFileId, MemoryFileSpec]:
-    root = Path(settings.root)
     return {
         MemoryFileId.SELF: MemoryFileSpec(
             file_id=MemoryFileId.SELF,

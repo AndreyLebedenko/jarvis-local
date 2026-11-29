@@ -73,6 +73,7 @@ from jarvis.audio.devices import enumerate_input_devices, resolve_input_device
 from jarvis.audio.language_segments import DEFAULT_LANGUAGE
 from jarvis.audio.tts_factory import build_tts_engine
 from jarvis.core.config import Settings, load_settings
+from jarvis.core.runtime_paths import runtime_paths
 
 VAD_SAMPLE_RATE = 16000
 
@@ -104,7 +105,7 @@ class VadSegment:
 
 
 async def synthesize_far_end(settings: Settings, text: str) -> tuple[np.ndarray, int]:
-    engine = build_tts_engine(settings.tts)
+    engine = build_tts_engine(settings.tts, runtime_paths(settings).piper)
     wav_bytes = await engine.synthesize(text, DEFAULT_LANGUAGE)
     data, sample_rate = sf.read(io.BytesIO(wav_bytes), dtype="float32", always_2d=True)
     return data.mean(axis=1).astype(np.float32), sample_rate

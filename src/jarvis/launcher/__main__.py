@@ -9,6 +9,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import TracebackType
 
+from jarvis.core.config import app_home
 from jarvis.core.single_instance import (
     ALREADY_RUNNING_EXIT_CODE,
     AlreadyRunning,
@@ -193,7 +194,7 @@ def main() -> None:
                 "Right-click its icon to choose a mode or open Settings.",
             )
             raise SystemExit(ALREADY_RUNNING_EXIT_CODE)
-        LauncherApp(root, directory, Path(__file__).resolve().parents[3]).run()
+        LauncherApp(root, directory, app_home()).run()
     except (OSError, ValueError, RuntimeError) as error:
         logger.exception("Launcher failed")
         if root is not None:

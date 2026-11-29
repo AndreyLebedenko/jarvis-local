@@ -20,6 +20,7 @@ import time
 from jarvis.audio.tts import TtsOutput
 from jarvis.audio.tts_factory import build_tts_engine
 from jarvis.core.config import load_settings
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.dialog.backend import LatencyMetrics, ResponseComplete, ResponseToken
 
 # Deliberately includes a decimal number and a known abbreviation, so the
@@ -42,7 +43,10 @@ SCRIPTED_TOKENS = [
 
 async def main() -> None:
     settings = load_settings()
-    tts = TtsOutput(settings.tts, engine=build_tts_engine(settings.tts))
+    tts = TtsOutput(
+        settings.tts,
+        engine=build_tts_engine(settings.tts, runtime_paths(settings).piper),
+    )
 
     print("Streaming a scripted response through the real sentence buffer,")
     print("Silero synthesis, and speaker playback. If you haven't already,")

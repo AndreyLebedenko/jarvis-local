@@ -21,14 +21,12 @@ cue and a spoken sentence landed at the same time.
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
-
-from jarvis.core.config import SoundCueSettings
 
 logger = logging.getLogger(__name__)
 
@@ -116,23 +114,9 @@ _GENERATORS: dict[str, Callable[[], np.ndarray]] = {
 }
 
 
-def ensure_generated(settings: SoundCueSettings) -> None:
-    """Synthesizes any of settings' cue files that don't already exist."""
-    paths = {
-        "listening": settings.listening,
-        "thinking": settings.thinking,
-        "speaking": settings.speaking,
-        "error": settings.error,
-        "clipboard": settings.clipboard,
-        "input_error": settings.input_error,
-        "mic_sleep": settings.mic_sleep,
-        "mic_wake": settings.mic_wake,
-        "thinking_on": settings.thinking_on,
-        "thinking_off": settings.thinking_off,
-        "camera_capture": settings.camera_capture,
-    }
-    for cue, path_str in paths.items():
-        path = Path(path_str)
+def ensure_generated(paths: Mapping[str, Path]) -> None:
+    """Synthesizes any cue file that doesn't already exist."""
+    for cue, path in paths.items():
         if path.exists():
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -142,23 +126,11 @@ def ensure_generated(settings: SoundCueSettings) -> None:
 class SoundCuePlayer:
     def __init__(
         self,
-        settings: SoundCueSettings,
-        play_file: Callable[[str], Awaitable[None]] | None = None,
+        paths: Mapping[str, Path],
+        play_file: Callable[[Path], Awaitable[None]] | None = None,
         playback_lock: asyncio.Lock | None = None,
     ) -> None:
-        self._paths = {
-            "listening": settings.listening,
-            "thinking": settings.thinking,
-            "speaking": settings.speaking,
-            "error": settings.error,
-            "clipboard": settings.clipboard,
-            "input_error": settings.input_error,
-            "mic_sleep": settings.mic_sleep,
-            "mic_wake": settings.mic_wake,
-            "thinking_on": settings.thinking_on,
-            "thinking_off": settings.thinking_off,
-            "camera_capture": settings.camera_capture,
-        }
+        self._paths = dict(paths)
         self._playback_lock = playback_lock or asyncio.Lock()
         self._play_file = play_file or self._default_play_file
         self._pending_tasks: set[asyncio.Task] = set()
@@ -180,8 +152,7 @@ class SoundCuePlayer:
         if self._pending_tasks:
             await asyncio.gather(*self._pending_tasks)
 
-    async def _default_play_file(self, path_str: str) -> None:
-        path = Path(path_str)
+    async def _default_play_file(self, path: Path) -> None:
         if not path.exists():
             logger.warning("Sound cue file missing, skipping: %s", path)
             return

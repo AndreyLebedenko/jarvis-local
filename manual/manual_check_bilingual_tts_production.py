@@ -34,6 +34,7 @@ from jarvis.audio.tts_factory import (
     default_engine_builders,
 )
 from jarvis.core.config import TtsSettings, load_settings
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.dialog.backend import LatencyMetrics, ResponseComplete, ResponseToken
 
 ReportFn = Callable[[str, str, str], None]
@@ -81,19 +82,18 @@ class ReportingEngine:
 def reporting_builders(
     settings: TtsSettings,
     report: ReportFn,
-    base_builders: dict[str, EngineBuilder] | None = None,
+    base_builders: dict[str, EngineBuilder],
 ) -> dict[str, EngineBuilder]:
-    """The production engine builders, each wrapped so the engines they
-    build report every unit they synthesize."""
-    base = base_builders if base_builders is not None else default_engine_builders()
+    """The given engine builders (the production ones in main()), each
+    wrapped so the engines they build report every unit they synthesize."""
 
     def wrap(label: str, builder: EngineBuilder) -> EngineBuilder:
-        def build(route) -> TtsEngine:
-            return ReportingEngine(label, builder(route), report)
+        def build(language, route) -> TtsEngine:
+            return ReportingEngine(label, builder(language, route), report)
 
         return build
 
-    return {label: wrap(label, builder) for label, builder in base.items()}
+    return {label: wrap(label, builder) for label, builder in base_builders.items()}
 
 
 def stream_tokens(text: str) -> list[str]:
@@ -141,7 +141,12 @@ async def main() -> None:
         print(f"unit,{unit_index},{language},{label},{text}")
         unit_index += 1
 
-    engine = build_tts_engine(settings.tts, reporting_builders(settings.tts, report))
+    piper = runtime_paths(settings).piper
+    engine = build_tts_engine(
+        settings.tts,
+        piper,
+        reporting_builders(settings.tts, report, default_engine_builders(piper)),
+    )
     tts = TtsOutput(settings.tts, engine=engine)
 
     print("Bilingual TTS production check: listen for correct voices and ordering.")

@@ -7,17 +7,16 @@ from pathlib import Path
 
 
 def read_local_text(
-    configured_path: str,
-    default_path: str,
+    path: Path,
     *,
+    is_default: bool,
     description: str,
     max_characters: int,
     error_type: type[Exception],
 ) -> str:
-    is_default = configured_path == default_path
     try:
         # utf-8-sig: Notepad saves a BOM, which is not part of the first line.
-        text = Path(configured_path).read_bytes().decode("utf-8-sig")
+        text = path.read_bytes().decode("utf-8-sig")
     except FileNotFoundError:
         if is_default:
             return ""

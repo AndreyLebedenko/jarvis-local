@@ -4352,6 +4352,66 @@ Owner confirmed successful manual verification of the launcher and About
 repository link on 2026-10-16 and authorized commit and merge into main.
 The launcher story and delivery card are completed under `tasks/done/`.
 
+## Architecture: path resolution (2026-11-29)
+
+Story `tasks/story-installer-and-workspaces.md`, task 2
+(`tasks/task-installer-2-path-resolution.md`). Jarvis no longer depends on the
+directory it was started from. This supersedes every earlier statement here
+that a path "is relative to the working directory" (for example
+`[mcp_mode].token_file` in the v2.0 notes below).
+
+- **App home.** `app_home()` in `src/jarvis/core/config.py` is the installation
+  that holds the package (`Path(__file__).resolve().parents[3]`, the editable
+  checkout made by `install.cmd`), never the cwd. It is the only place that
+  derivation lives; Silero, the brand renderer, and the launcher call it.
+- **Config directory.** `Settings.config_dir` is the directory of the base
+  config that was loaded (`load_settings(path)` sets `path.parent.resolve()`;
+  `Settings()` built in code defaults to the app home). It is the owning root
+  of every relative path value. `load_settings()` and `load_brand()` with no
+  argument read `default_config_path()` = `<app home>/config.toml`, and the UI
+  layer `config.ui.toml` sits next to the base config.
+- **Raw values stay raw.** `Settings` keeps path strings exactly as the user
+  wrote them, so saving `config.ui.toml` never persists a resolved absolute
+  path. The resolved view is a separate object: `runtime_paths(settings)` in
+  `src/jarvis/core/runtime_paths.py` returns `RuntimePaths` (journal root,
+  memory root, log directory, MCP token file, personal-proxy topics and
+  public-names files, every sound cue, the per-language Piper paths, the UI
+  config file). It is resolved once per run: `run()` needs the log directory
+  and the sound cue files before an app can be built, so it resolves the paths
+  first (or takes them from an app that is already built) and passes them to
+  `build_app()`, which stores them as `App.paths`. Every later consumer reads
+  that one object: `build_app` wiring, the MCP token in `_start_mcp_mode`, and
+  the personal proxy through `ProxyHost.paths`. Consumers receive resolved
+  `Path` objects and never join a configured string against the cwd. A test
+  that builds `App(...)` directly has `paths = None`; the MCP and proxy starts
+  then refuse with a `RuntimeError`.
+- **Rule.** An absolute path is used as given. A relative path resolves against
+  `config_dir`. A drive-relative or root-relative Windows path (`C:foo`,
+  `\foo`) is a `ConfigError` naming the key; this is the same rule as the
+  deployment tool's `_configured_path`, which is left unchanged.
+  `[memory].self_file` and `.memory_file` stay relative to the memory root.
+- **Silero.** `silero_tts()` has no manifest argument and reads
+  `latest_silero_models.yml` from the cwd. `load_silero_model` therefore calls
+  it inside `_working_directory(app_home())`, a lock-guarded change of
+  directory around that one call, restored in `finally`. A process-wide
+  `chdir` is rejected on purpose: it would make every cwd-relative path that
+  escaped this contract silently app-home-relative. The offline guarantee is
+  unchanged: `ensure_model_cached` still raises `TtsModelNotCachedError` for a
+  missing manifest or weights before the library can download anything.
+- **Not covered.** A config path passed explicitly to `load_settings(path)` is
+  the caller's own location. The launcher keeps its state under
+  `%LOCALAPPDATA%` and may keep starting the runtime with `cwd=<home>`; it is
+  no longer required to. `[mcp.servers.*].command`/`.args` are opaque argv for
+  a stdio child that inherits the process cwd (`tools/mcp_client.py`); who owns
+  a relative argument there (app home or a future project) is an open owner
+  decision. Task 3 (project manifest) adds the project root as a second owner;
+  nothing here assumes there is only one.
+- **Verification.** Pure tests with a decoy cwd: `tests/test_runtime_paths.py`
+  (resolution, absolute passthrough, ambiguous paths, default config discovery,
+  UI saves stay relative), `tests/test_tts.py` (scoped working directory,
+  restore on failure, offline rejection), `tests/test_mcp_mode_token.py`.
+  Human-run: `tasks/task-installer-2-path-resolution-handoff.md`.
+
 ## Architecture: deployment (2026-11-24)
 
 The Deployment Wizard CLI is `deploy.cmd -Target <dir> -Mode clean|copy`.
@@ -4911,7 +4971,7 @@ the refactoring sweep that left one definition per concept).
   Windows a second bind to a held `127.0.0.1` port fails (errno 10048) with or
   without the holder's `SO_REUSEADDR`.
 - **Token.** `load_or_create_token()` (`src/jarvis/mcp_mode/token.py`) reads
-  `[mcp_mode].token_file` (relative to the working directory) or, if missing,
+  `[mcp_mode].token_file` (relative to the config directory) or, if missing,
   creates it with `secrets.token_urlsafe(32)`. An empty, unreadable,
   non-UTF-8, or uncreatable file is `McpTokenFileError` naming the path and
   the config key, never a silent regeneration; deleting the file rotates the

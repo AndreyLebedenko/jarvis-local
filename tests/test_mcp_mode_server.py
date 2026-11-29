@@ -543,11 +543,11 @@ async def test_prepare_returns_a_server_on_the_configured_port_and_token(tmp_pat
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         free_port = probe.getsockname()[1]
-    settings = McpModeSettings(port=free_port, token_file=str(token_file))
+    settings = McpModeSettings(port=free_port)
     bus = EventBus()
     status = ServerStatusLog(bus)
 
-    server = prepare_mcp_mode_server(settings, FakeVoiceGuide(), bus)
+    server = prepare_mcp_mode_server(settings, token_file, FakeVoiceGuide(), bus)
     running = RunningMcpServer(
         server=server, task=server.start(), bus=bus, status=status
     )
@@ -567,10 +567,10 @@ def test_prepare_fails_on_a_broken_token_file_without_binding_the_port(tmp_path)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         free_port = probe.getsockname()[1]
-    settings = McpModeSettings(port=free_port, token_file=str(token_file))
+    settings = McpModeSettings(port=free_port)
 
     with pytest.raises(McpTokenFileError) as raised:
-        prepare_mcp_mode_server(settings, FakeVoiceGuide(), EventBus())
+        prepare_mcp_mode_server(settings, token_file, FakeVoiceGuide(), EventBus())
 
     assert raised.value.token_file == token_file
     bind_mcp_listener(free_port).close()

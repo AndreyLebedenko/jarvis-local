@@ -13,6 +13,7 @@ from jarvis.core.config import (
     Settings,
     VadSettings,
 )
+from jarvis.core.runtime_paths import runtime_paths
 from jarvis.personal_proxy.reporting.service_blocks import (
     AnswerBlock,
     NoticeBlock,
@@ -136,6 +137,7 @@ async def _report_dropped():
 def _host(settings=SETTINGS, transport=None):
     return ProxyHost(
         settings=settings,
+        paths=runtime_paths(settings),
         bus=EventBus(),
         audio_input=_Audio(),
         player=_Player(),

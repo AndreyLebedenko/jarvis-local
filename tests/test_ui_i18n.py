@@ -7,6 +7,7 @@ and both language dictionaries cover the same key set.
 
 import re
 from dataclasses import fields
+from pathlib import Path
 
 import pytest
 
@@ -239,7 +240,7 @@ def test_every_builtin_tool_has_a_capability_label_in_every_language():
     BuiltinToolProvider(
         thinking_mode=ReasoningLevelState(bus=EventBus()),
         memory_file_repository=MemoryFileRepository(
-            build_memory_file_specs(MemorySettings())
+            build_memory_file_specs(MemorySettings(), Path("memory-root"))
         ),
     ).register_tools(registry)
     expected = {f"tool_label_{tool.name}" for tool in registry.all()}
