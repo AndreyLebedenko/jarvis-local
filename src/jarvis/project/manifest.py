@@ -1,8 +1,10 @@
 import re
 import unicodedata
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from jarvis.project.scope import RequestedScope
 
 LOCAL_DIR_NAME = ".jarvis.local"
 MANIFEST_FILE_NAME = "project.toml"
@@ -15,11 +17,12 @@ _FORBIDDEN_NAME_CATEGORIES = frozenset({"Cc", "Cs"})
 @dataclass(frozen=True)
 class ProjectManifest:
     """A validated project. root is the canonical project directory (links
-    resolved)."""
+    resolved). requested_scope is only a request: it grants nothing."""
 
     root: Path
     id: str
     name: str
+    requested_scope: RequestedScope = field(default_factory=RequestedScope)
 
 
 def local_dir(root: Path) -> Path:

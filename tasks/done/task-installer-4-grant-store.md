@@ -1,6 +1,9 @@
 # Task: Installer 4 - grant store and scope resolution
 
-**Status:** Approved (owner decisions 1-4, 2026-11-29). Not started.
+**Status:** Completed. Implemented and reviewed 2026-11-29 (independent
+review: no blockers; follow-up fixes: an OS lock around the store's
+read-change-write, closing a revoke-then-resurrect race; the threat-model
+note on hard links and check-then-open). Pure logic, no human handoff.
 **Story:** `story-installer-and-workspaces.md`, task 4 (decisions 3, 4, 5).
 **Predecessor:** `tasks/done/task-installer-3-project-manifest.md` (strict
 `project.toml`, `load_project`, `python -m jarvis.project`).
@@ -127,21 +130,21 @@ this file of this project" and "may this project use this tool".
 
 ## Acceptance criteria
 
-- [ ] `project.toml` accepts `[scope]` with `read` and `tools` and refuses
+- [x] `project.toml` accepts `[scope]` with `read` and `tools` and refuses
       every rule above with a message naming the file and the key or entry;
       a file without `[scope]` loads as before.
-- [ ] A project with no record, a changed request, or a moved root gets
+- [x] A project with no record, a changed request, or a moved root gets
       `NOT_APPROVED`, `CHANGED`, `MOVED`; only `APPROVED` allows a read or a
       tool. Reordering entries keeps the approval.
-- [ ] `may_read` allows a matching regular file inside the root and refuses,
+- [x] `may_read` allows a matching regular file inside the root and refuses,
       naming path and reason: outside the root (direct or via a symlink or
       junction), unmatched, always denied, a directory, a missing file.
-- [ ] Pattern semantics (`*`, `?`, `**`, case-insensitive, files only) are
+- [x] Pattern semantics (`*`, `?`, `**`, case-insensitive, files only) are
       covered by tests.
-- [ ] `grant` prints the scope and match counts, refuses a link escape naming
+- [x] `grant` prints the scope and match counts, refuses a link escape naming
       the path, stores only on a typed `yes`, and reports changes against a
       previous approval; `revoke` and `status` behave as above.
-- [ ] The store is written atomically, survives a reload, and an invalid
+- [x] The store is written atomically, survives a reload, and an invalid
       store file is an error naming it.
-- [ ] `PROJECT.md` records the request format, pattern language, deny list,
+- [x] `PROJECT.md` records the request format, pattern language, deny list,
       store, states, and commands; README names the commands.

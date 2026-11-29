@@ -218,7 +218,7 @@ needs the gate).
    approval through `python -m jarvis.project grant` until the task 11 UI;
    patterns are the grant, checked per read; a fixed always-deny list
    (`.jarvis.local`, `.git`, secret-like names).
-   Card: `tasks/task-installer-4-grant-store.md`.
+   Card: `tasks/done/task-installer-4-grant-store.md` (completed 2026-11-29).
 5. **Session project label and scoped retrieval.** Additive session attribute,
    the SQLite prefilter, default and explicit scopes.
    Card: `tasks/done/task-installer-5-session-project-label.md` (completed 2026-11-29).

@@ -525,6 +525,23 @@ This creates `<dir>/.jarvis.local/project.toml` with a generated project id,
 and refuses to touch a directory that already has one. Only the voice guide
 mode reads a project (see [Voice guide mode](#voice-guide-mode---mcp-mode)).
 
+A project may ask, in an optional `[scope]` table of `project.toml`, for the
+files Jarvis may read (`read`, patterns such as `src/**/*.py`) and the tools
+it may use (`tools`). The request grants nothing until you approve it; the
+approval is stored in `project_grants.json` next to `config.toml`, bound to
+the project id, its folder and the exact request:
+
+```bash
+python -m jarvis.project grant <dir>   # shows the scope, asks you to type yes
+python -m jarvis.project status <dir>  # approved, not approved, changed, moved
+python -m jarvis.project revoke <dir>  # removes the approval
+```
+
+Editing the request or moving the folder voids the approval; `.git`,
+`.jarvis.local`, `.env*`, `*.pem`, `*.key`, `id_rsa*` and `*.pfx` are never
+readable. Nothing reads project files through a grant yet; see `PROJECT.md`,
+"Architecture: project grants".
+
 ## Logs and diagnostics
 
 Jarvis keeps two separate records, for two different questions.

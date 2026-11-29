@@ -88,6 +88,7 @@ def test_relative_paths_resolve_against_the_config_directory(tmp_path, decoy_cwd
     assert paths.memory_root == tmp_path / "memory"
     assert paths.log_directory == tmp_path / "logs"
     assert paths.mcp_token_file == tmp_path / "mcp_mode.token"
+    assert paths.project_grants_file == tmp_path / "project_grants.json"
     assert paths.personal_proxy_topics_file == (tmp_path / "personal_proxy_topics.txt")
     assert paths.personal_proxy_public_names_file == (
         tmp_path / "personal_proxy_public_names.txt"
