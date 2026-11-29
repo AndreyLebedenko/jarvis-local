@@ -5,6 +5,7 @@ dialog): a workspace is now a project directory carrying `.jarvis.local/`,
 conversation history is no longer split per workspace, and tasks 2 onward are
 resequenced. Task 1 (`tasks/done/task-installer-1-bootstrap-installer.md`)
 completed 2026-09-27; task 2 (`tasks/done/task-installer-2-path-resolution.md`)
+completed 2026-11-29; task 3 (`tasks/done/task-installer-3-project-manifest.md`)
 completed 2026-11-29. First consumer: the MCP voice guide (decision 11).
 **Created:** 2026-09-26.
 **Origin:** owner planning dialog, 2026-09-26 ("is there an installer, so
@@ -207,7 +208,7 @@ needs the gate).
    Card: `tasks/done/task-installer-2-path-resolution.md` (completed 2026-11-29).
 3. **Project manifest and identity.** `.jarvis.local/` creation command,
    `project.toml` parsing, stable id, fail-on-missing. Pure logic.
-   Card: `tasks/task-installer-3-project-manifest.md` (proposed 2026-11-29).
+   Card: `tasks/done/task-installer-3-project-manifest.md` (completed 2026-11-29).
 4. **Grant store and scope resolution.** App-home approval store bound to id,
    path, and scope hash; wildcard and link resolution inside the root; deny
    by default. Pure logic; the approval UI is part of task 11 or its own card.
@@ -244,6 +245,12 @@ needs the gate).
    or inside `.jarvis.local/`.
 6. **Gate shape.** Confirm or block; per turn or per session; how a
    confirmation is asked in voice-only mode.
-7. **Functional self-model (v3.0).** With one journal, the reflection
+7. **Lookup above the app home.** A project may be created in a directory
+   that contains the app home (for example the parent of the checkout), and
+   `find_project` started inside the installation then reports that outer
+   directory as the enclosing project (found in the task 3 review,
+   2026-11-29). Decide in task 5 or 6 whether lookup stops at the app home
+   boundary.
+8. **Functional self-model (v3.0).** With one journal, the reflection
    substrate stays global; decide whether reflection reads project labels
    before v3.0 phase 1 fixes its storage.

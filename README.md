@@ -515,6 +515,16 @@ Default hotkeys:
   in-progress reply replay.
 - `Ctrl+Alt+Q`: shut down Jarvis.
 
+To mark a directory as a Jarvis project, run it once from the repository root:
+
+```bash
+python -m jarvis.project init <dir> [--name <name>]
+```
+
+This creates `<dir>/.jarvis.local/project.toml` with a generated project id,
+and refuses to touch a directory that already has one. Nothing in Jarvis reads
+a project yet.
+
 ## Logs and diagnostics
 
 Jarvis keeps two separate records, for two different questions.

@@ -1,7 +1,8 @@
 # Task: Installer 3 - project manifest and identity
 
-**Status:** Approved, 2026-11-29 (owner accepted all four recommended
-answers). In implementation.
+**Status:** Completed. Implemented and reviewed 2026-11-29 (independent
+review: no blockers; follow-up fixes: crash-safe creation through a staging
+directory, cleanup in the real-app-home test). Pure logic, no human handoff.
 **Story:** `story-installer-and-workspaces.md`, task 3.
 **Predecessor:** `tasks/done/task-installer-2-path-resolution.md` (the path
 contract: relative values resolve against an owning root, never the cwd).
