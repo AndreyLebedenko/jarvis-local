@@ -4691,11 +4691,13 @@ binding" for the binding).
   (which then strips emphasis markers as before). The speech unit buffers
   treat `+` as neutral punctuation: a mark neither splits a word nor ends a
   sentence (tests in `tests/test_stress_mark_boundary.py`).
-- **Verified fact status.** Whether Silero v5 actually stresses the marked
-  vowel is settled only by the human check
-  (`manual/installer-10-project-pronunciation-handoff.md`); until it is
-  reported, "the Silero ru route passes the mark to the model" is all that is
-  known.
+- **Verified fact (owner, 2026-11-29, human check
+  `manual/installer-10-project-pronunciation-handoff.md`, Silero `v5_6_ru`,
+  speaker `xenia`).** Silero v5 stresses the marked vowel and does not voice
+  the `+`: `з+амок` was heard as ZA-mok and `зам+ок` as za-MOK, and a Latin
+  term was spoken in its dictionary form. Only marks after a Cyrillic letter
+  were checked; a word-initial mark (`+окна`) is accepted by the rule but not
+  heard yet.
 - **Trust (decision 3).** No grant: the file lives in Jarvis's own
   `.jarvis.local/`, changes only what is spoken, and is capped and validated.
 - **Replay gap (decision 4).** Journal replay, standalone dialog speech and
