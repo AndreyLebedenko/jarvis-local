@@ -4355,7 +4355,7 @@ The launcher story and delivery card are completed under `tasks/done/`.
 ## Architecture: path resolution (2026-11-29)
 
 Story `tasks/story-installer-and-workspaces.md`, task 2
-(`tasks/task-installer-2-path-resolution.md`). Jarvis no longer depends on the
+(`tasks/done/task-installer-2-path-resolution.md`). Jarvis no longer depends on the
 directory it was started from. This supersedes every earlier statement here
 that a path "is relative to the working directory" (for example
 `[mcp_mode].token_file` in the v2.0 notes below).
@@ -4410,7 +4410,8 @@ that a path "is relative to the working directory" (for example
   (resolution, absolute passthrough, ambiguous paths, default config discovery,
   UI saves stay relative), `tests/test_tts.py` (scoped working directory,
   restore on failure, offline rejection), `tests/test_mcp_mode_token.py`.
-  Human-run: `tasks/task-installer-2-path-resolution-handoff.md`.
+  Human-run: `tasks/done/task-installer-2-path-resolution-handoff.md`
+  (owner: passed, 2026-11-29).
 
 ## Architecture: deployment (2026-11-24)
 

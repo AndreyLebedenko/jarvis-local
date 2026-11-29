@@ -1,6 +1,9 @@
 # Task: Installer 2 - path inventory and cwd independence
 
-**Status:** Implemented and reviewed (2026-11-29); human handoff pending.
+**Status:** Completed. Implemented and reviewed 2026-11-29 (independent
+review: no blockers). The owner ran
+`tasks/done/task-installer-2-path-resolution-handoff.md` on 2026-11-29 and
+reported that every step worked as expected.
 **Story:** `story-installer-and-workspaces.md`, task 2 (sequence revised
 2026-11-29).
 **Predecessor:** `tasks/done/task-installer-1-bootstrap-installer.md`.

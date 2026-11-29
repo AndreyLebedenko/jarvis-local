@@ -1,6 +1,6 @@
 # Installer 2 handoff: start Jarvis from a foreign working directory
 
-Task: `tasks/task-installer-2-path-resolution.md`. Story:
+Task: `tasks/done/task-installer-2-path-resolution.md`. Story:
 `tasks/story-installer-and-workspaces.md`.
 
 Hardware-dependent (microphone stack, speakers, global hotkeys, live Ollama,

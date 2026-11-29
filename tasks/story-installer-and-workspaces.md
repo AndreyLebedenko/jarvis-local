@@ -4,8 +4,8 @@
 dialog): a workspace is now a project directory carrying `.jarvis.local/`,
 conversation history is no longer split per workspace, and tasks 2 onward are
 resequenced. Task 1 (`tasks/done/task-installer-1-bootstrap-installer.md`)
-completed 2026-09-27; no later task card is open. First consumer: the MCP
-voice guide (decision 11).
+completed 2026-09-27; task 2 (`tasks/done/task-installer-2-path-resolution.md`)
+completed 2026-11-29. First consumer: the MCP voice guide (decision 11).
 **Created:** 2026-09-26.
 **Origin:** owner planning dialog, 2026-09-26 ("is there an installer, so
 Jarvis can be deployed into any directory?"), which grew into per-project
@@ -204,7 +204,7 @@ needs the gate).
    assign every path setting to its root reusing the deployment inventory;
    resolve the Silero manifest without relying on cwd (former open question
    4). Pure logic plus a handoff for launching from a foreign cwd.
-   Card: `tasks/task-installer-2-path-resolution.md` (proposed 2026-11-29).
+   Card: `tasks/done/task-installer-2-path-resolution.md` (completed 2026-11-29).
 3. **Project manifest and identity.** `.jarvis.local/` creation command,
    `project.toml` parsing, stable id, fail-on-missing. Pure logic.
 4. **Grant store and scope resolution.** App-home approval store bound to id,
