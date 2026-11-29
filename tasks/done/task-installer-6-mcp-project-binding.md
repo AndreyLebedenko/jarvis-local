@@ -1,9 +1,10 @@
 # Task: Installer 6 - MCP project binding
 
-**Status:** Implemented and reviewed 2026-11-29 (independent review: no
-blockers; follow-up fixes: the roots capability read is inside the protected
-region, a failed label write drops the session it opened). Awaiting the human
-handoff `manual/installer-6-mcp-project-binding-handoff.md`.
+**Status:** Completed. Implemented and reviewed 2026-11-29 (independent
+review: no blockers; follow-up fixes: the roots capability read is inside the
+protected region, a failed label write drops the session it opened). Human
+handoff `manual/installer-6-mcp-project-binding-handoff.md` passed (owner,
+2026-11-29).
 **Story:** `story-installer-and-workspaces.md`, task 6 (decisions 2, 3, 11;
 open questions 4, 7, 8).
 **Predecessors:** `tasks/done/task-installer-3-project-manifest.md`
@@ -133,27 +134,27 @@ a deleted session).
 
 ## Acceptance criteria
 
-- [ ] A `speak` call from a client whose first root is inside project P is
+- [x] A `speak` call from a client whose first root is inside project P is
       journaled in a session labelled P.
-- [ ] A call with no roots capability, a failed or slow `roots/list`, a
+- [x] A call with no roots capability, a failed or slow `roots/list`, a
       non-`file` root, a root outside any project, or an invalid manifest is
       accepted and journaled unlabelled; the invalid manifest is logged as a
       warning naming the file.
-- [ ] Without usable roots, a `project` argument inside project P labels the
+- [x] Without usable roots, a `project` argument inside project P labels the
       session P; with usable roots the argument is ignored and the result says
       `project_arg_ignored`; a relative or project-less path is accepted
       unlabelled; an over-limit value is refused with `project_too_long`.
-- [ ] Consecutive canvases from one project share one session; a canvas from
+- [x] Consecutive canvases from one project share one session; a canvas from
       another project (or none) starts a new session; the label is on disk
       and in the projection before that session's first event.
-- [ ] The `speak` result reports the applied project or `null`.
-- [ ] No module-level or process-level "current project" state exists; the
+- [x] The `speak` result reports the applied project or `null`.
+- [x] No module-level or process-level "current project" state exists; the
       context reaches the recorder only through the request.
-- [ ] Standalone and personal-proxy recording are unchanged (existing tests
+- [x] Standalone and personal-proxy recording are unchanged (existing tests
       green).
-- [ ] `PROJECT.md` records the binding, the routing rule, and the probe fact
+- [x] `PROJECT.md` records the binding, the routing rule, and the probe fact
       about Claude Code roots.
-- [ ] Human handoff: Jarvis in `--mcp-mode`, Claude Code started in a project
+- [x] Human handoff: Jarvis in `--mcp-mode`, Claude Code started in a project
       directory and in a plain directory; the journal root holds two new
       session directories, and only one `session.json` carries the project's
       `project` id (the Journal UI does not show labels yet). Self-sufficient
