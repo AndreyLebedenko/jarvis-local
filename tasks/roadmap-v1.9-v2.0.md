@@ -435,9 +435,10 @@ Settled constraints (owner planning dialog, 2026-09-30):
 
 Open design questions (before a story card):
 
-- Scope root: the session directory only, the workspace root
-  (`story-installer-and-workspaces.md`), or arbitrary paths. The workspace
-  root is the recommended boundary; if chosen, workspace tasks 2-4 go first.
+- Scope root: the session directory only, the project root (a directory with
+  `.jarvis.local/`, `story-installer-and-workspaces.md`), or arbitrary paths.
+  The project root with its approved grants is the recommended boundary; if
+  chosen, that story's tasks 2-4 and 7 (untrusted-text gate) go first.
 - Edit shape: search/replace fragments vs whole-file rewrite.
 
 ### Execution tools (was v1.9.5)
