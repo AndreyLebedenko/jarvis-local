@@ -207,6 +207,7 @@ needs the gate).
    Card: `tasks/done/task-installer-2-path-resolution.md` (completed 2026-11-29).
 3. **Project manifest and identity.** `.jarvis.local/` creation command,
    `project.toml` parsing, stable id, fail-on-missing. Pure logic.
+   Card: `tasks/task-installer-3-project-manifest.md` (proposed 2026-11-29).
 4. **Grant store and scope resolution.** App-home approval store bound to id,
    path, and scope hash; wildcard and link resolution inside the root; deny
    by default. Pure logic; the approval UI is part of task 11 or its own card.
