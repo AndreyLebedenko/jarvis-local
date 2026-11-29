@@ -3573,6 +3573,11 @@ surface while preserving the append-only journal invariant.
   last-write-wins across multiple clients: there is no version check or
   cross-window conflict resolution. The UI preserves edits typed into the same
   textarea while a save request is in flight.
+- Share memory only through a directory link to the memory root (for example
+  an NTFS junction), never a file link to `memory.md` or `self.md`. The
+  temp-file-plus-replace write (`_atomic_write_text`, `memory/files.py`)
+  replaces the link itself, so a file-linked copy silently diverges after the
+  first write.
 - Hidden mode suppresses fork and memory-file surfaces in the transport and
   clears memory editor DOM content in the UI. Runtime locality is unchanged:
   all new work is local files plus the existing authenticated local transport,
