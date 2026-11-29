@@ -4,8 +4,8 @@
 dialog): a workspace is now a project directory carrying `.jarvis.local/`,
 conversation history is no longer split per workspace, and tasks 2 onward are
 resequenced. Task 1 (`tasks/done/task-installer-1-bootstrap-installer.md`)
-completed 2026-09-27; no later task card is open. Open question 1 (first
-consumer) blocks task 6 only.
+completed 2026-09-27; no later task card is open. First consumer: the MCP
+voice guide (decision 11).
 **Created:** 2026-09-26.
 **Origin:** owner planning dialog, 2026-09-26 ("is there an installer, so
 Jarvis can be deployed into any directory?"), which grew into per-project
@@ -130,6 +130,16 @@ Revised 2026-11-29 (owner):
 10. **Memory stays global.** `memory.md` and `self.md` live in the app home
     and are shared by every project; project notes are the per-project layer.
     Resolves the former open question on the default memory location.
+11. **MCP voice guide first; the project is a per-request context.** The
+    project binding is designed as a context passed with each request, never
+    as process-global state: in MCP mode one process serves several projects
+    at once, and standalone mode is the special case of one context for the
+    whole process. Starting from standalone would invite a "current project"
+    singleton that MCP mode would later have to remove. Tasks 5, 6 and 10
+    serve the MCP voice guide first; tasks 4, 7, 8 and 9 follow for standalone
+    mode on top of the same context, since in MCP mode project files are read
+    by the caller, not by the local model. Resolves the former open question
+    on the first consumer.
 
 ## Boundaries
 
@@ -193,8 +203,12 @@ needs the gate).
    by default. Pure logic; the approval UI is part of task 11 or its own card.
 5. **Session project label and scoped retrieval.** Additive session attribute,
    the SQLite prefilter, default and explicit scopes.
-6. **Project binding entry points.** Standalone `--workspace <dir>` and/or the
-   MCP-mode per-call project; blocked by open question 1.
+6. **Project binding entry points.** The per-request project context; the
+   MCP-mode binding first, then standalone `--workspace <dir>` as one context
+   per process. First step, before the design is fixed: verify whether Claude
+   Code exposes MCP roots to the server. The `speak` tool today takes
+   `canvas`, `spoken_text` and `guidance` and carries no caller directory; if
+   roots are not available, add an optional `project` argument to `speak`.
 7. **Untrusted-text gate.** Turn-level taint, gated `remember` and MCP egress,
    prominent journal and log markers.
 8. **Project notes.** Store, edit, archive with provenance, freshness anchors.
@@ -207,10 +221,7 @@ needs the gate).
 
 ## Open questions
 
-1. **First consumer.** MCP voice guide (the caller's cwd names the project per
-   call; one process serves several projects at once) or standalone Gemma
-   (`--workspace` names it per process). The data model is shared; the entry
-   point and the order of tasks 6-10 differ. Blocks task 6.
+1. ~~First consumer.~~ Resolved 2026-11-29: MCP voice guide; see decision 11.
 2. **Config layering.** Does `project.toml` override any app-home settings
    beyond voice defaults? `config.ui.toml` (device and model choices) stays in
    the app home unless decided otherwise.
