@@ -222,6 +222,11 @@ needs the gate).
    Code exposes MCP roots to the server. The `speak` tool today takes
    `canvas`, `spoken_text` and `guidance` and carries no caller directory; if
    roots are not available, add an optional `project` argument to `speak`.
+   Verified 2026-11-29: Claude Code sends its working directory as a root.
+   Owner decisions 2026-11-29: a new journal session whenever the canvas's
+   project changes; the `project` argument is kept as a fallback for clients
+   without roots; standalone `--workspace` moved to task 13.
+   Card: `tasks/task-installer-6-mcp-project-binding.md`.
 7. **Untrusted-text gate.** Turn-level taint, gated `remember` and MCP egress,
    prominent journal and log markers.
 8. **Project notes.** Store, edit, archive with provenance, freshness anchors.
@@ -231,6 +236,10 @@ needs the gate).
     paths, and grants, including approval.
 12. **Docs and release verification.** README, `PROJECT.md`, human-run
     handoff.
+13. **Standalone project selection.** `--workspace <dir>` as one project
+    context for the whole process, fail on a missing project (key decision
+    "Explicit selection"). Moved out of task 6 on 2026-11-29; scheduled with
+    the standalone tasks 4, 7-9.
 
 ## Open questions
 
@@ -239,26 +248,21 @@ needs the gate).
    beyond voice defaults? `config.ui.toml` (device and model choices) stays in
    the app home unless decided otherwise.
 3. ~~Global memory.~~ Resolved 2026-11-29: global; see decision 10.
-4. **MCP calls outside a project.** When the caller's cwd has no
-   `.jarvis.local/`, the session is unlabelled (recommended) or the call is
-   refused.
+4. ~~MCP calls outside a project.~~ Resolved 2026-11-29 (task 6): the call is
+   accepted and journaled in an unlabelled session.
 5. **Access log location.** What Jarvis read in a project and under which
    grant: app-home log keyed by project id (recommended, next to the grants)
    or inside `.jarvis.local/`.
 6. **Gate shape.** Confirm or block; per turn or per session; how a
    confirmation is asked in voice-only mode.
-7. **Lookup above the app home.** A project may be created in a directory
-   that contains the app home (for example the parent of the checkout), and
-   `find_project` started inside the installation then reports that outer
-   directory as the enclosing project (found in the task 3 review,
-   2026-11-29). Decide in task 5 or 6 whether lookup stops at the app home
-   boundary.
-8. **Labelling a session that no longer exists.** `JournalStore.label_session_project`
-   creates the session directory when it is missing, because a session may be
-   labelled before its first event. Labelling a session that was deleted
-   therefore recreates an empty directory holding only `session.json` (found
-   in the task 5 review, 2026-11-29). No production caller exists before
-   task 6; decide there whether such a label is refused.
+7. ~~Lookup above the app home.~~ Resolved 2026-11-29 (task 6, owner): no
+   boundary. Creation keeps projects out of the installation; a project that
+   encloses it was created there on purpose, so `find_project` stays as is.
+8. ~~Labelling a session that no longer exists.~~ Resolved 2026-11-29 (task
+   6): the binding labels only a brand-new session before its first event, and
+   the current session cannot be deleted, so no production path labels a
+   deleted session. `JournalStore.label_session_project` keeps creating a
+   missing directory, which a new session needs.
 9. **Functional self-model (v3.0).** With one journal, the reflection
    substrate stays global; decide whether reflection reads project labels
    before v3.0 phase 1 fixes its storage.
