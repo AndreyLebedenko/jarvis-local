@@ -4,6 +4,8 @@ and completion behave as they do in the app; no Ollama, no audio device."""
 
 import asyncio
 import gc
+import logging
+import threading
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -39,7 +41,12 @@ from jarvis.journal.external_canvas import (
     SpeechOrigin,
     SpeechStatus,
 )
-from jarvis.project import ProjectContext
+from jarvis.project import (
+    ProjectContext,
+    PronunciationDictionary,
+    PronunciationError,
+    load_pronunciation,
+)
 
 _HANG = object()
 _STOP_TIMEOUT_SECONDS = 0.5
@@ -50,6 +57,7 @@ _RESPONSE_SETTINGS = ResponseSettings(
     speech_language_request="speak the question's language",
 )
 _VOICE_GUIDE_OPTIONS = GenerationOptions(temperature=0.3, num_predict=256)
+_NO_TERMS = PronunciationDictionary({})
 
 
 def _generation() -> GenerationSettings:
@@ -160,10 +168,16 @@ class _FakeRecorder:
 
 
 async def _until(condition: Callable[[], bool]) -> None:
+    """Yields to the loop at first; the pronunciation file is read in a thread,
+    so a condition may also need real time to pass."""
     for _ in range(500):
         if condition():
             return
         await asyncio.sleep(0)
+    for _ in range(2000):
+        if condition():
+            return
+        await asyncio.sleep(0.001)
     raise AssertionError("condition was not reached")
 
 
@@ -218,6 +232,7 @@ async def make_rig():
         mode: TtsLanguageMode = TtsLanguageMode.DYNAMIC,
         started: bool = True,
         backend: object | None = None,
+        pronunciation: Callable[[Path], PronunciationDictionary] | None = None,
     ) -> _Rig:
         bus = EventBus()
         queue_events: list[VoiceGuideQueueChanged] = []
@@ -253,6 +268,7 @@ async def make_rig():
             canvas_only_origin=origin,
             on_error=on_error,
             capacity=capacity,
+            pronunciation_loader=pronunciation or (lambda root: _NO_TERMS),
         )
         rig = _Rig(
             service,
@@ -452,6 +468,249 @@ async def test_each_request_is_journaled_with_its_own_project(make_rig):
     await rig.settled(2)
 
     assert [call["project"] for call in rig.recorder.calls] == [project, None]
+
+
+# --- project pronunciation -------------------------------------------------
+
+_PROJECT = ProjectContext(id="c" * 32, name="Demo", root=Path("D:/work/demo"))
+_TERMS = PronunciationDictionary({"Jarvis": "Джарвис", "замок": "зам+ок"})
+
+
+async def test_a_term_in_the_callers_spoken_text_is_replaced_for_a_project(make_rig):
+    rig = make_rig(pronunciation=lambda root: _TERMS)
+
+    rig.service.enqueue(
+        VoiceGuideRequest("A canvas.", spoken_text="Это Jarvis.", project=_PROJECT)
+    )
+    await rig.settled(1)
+
+    assert rig.play.clips == ["Это Джарвис."]
+
+
+async def test_a_term_in_the_verbatim_canvas_is_replaced_for_a_project(make_rig):
+    rig = make_rig(origin=SpeechOrigin.VERBATIM, pronunciation=lambda root: _TERMS)
+
+    rig.service.enqueue(VoiceGuideRequest("Это замок.", project=_PROJECT))
+    await rig.settled(1)
+
+    assert rig.play.clips == ["Это зам+ок."]
+
+
+async def test_a_term_in_the_local_guide_text_is_replaced_for_a_project(make_rig):
+    rig = make_rig(_guide("Суть про Jarvis."), pronunciation=lambda root: _TERMS)
+
+    rig.service.enqueue(VoiceGuideRequest("A canvas.", project=_PROJECT))
+    await rig.settled(1)
+
+    assert rig.play.clips == ["Суть про Джарвис."]
+
+
+async def test_the_journal_keeps_the_original_text_of_a_replaced_request(make_rig):
+    rig = make_rig(pronunciation=lambda root: _TERMS)
+
+    rig.service.enqueue(
+        VoiceGuideRequest("Canvas Jarvis.", spoken_text="Это Jarvis.", project=_PROJECT)
+    )
+    await rig.settled(1)
+
+    assert rig.recorder.calls[0]["canvas"] == "Canvas Jarvis."
+    assert rig.recorder.calls[0]["spoken_derivative"] == "Это Jarvis."
+    assert rig.recorder.calls[0]["speech_status"] is SpeechStatus.SPOKEN
+
+
+async def test_the_journaled_guide_derivative_keeps_its_original_terms(make_rig):
+    rig = make_rig(_guide("Суть про Jarvis."), pronunciation=lambda root: _TERMS)
+
+    rig.service.enqueue(VoiceGuideRequest("A canvas.", project=_PROJECT))
+    await rig.settled(1)
+
+    assert rig.recorder.calls[0]["spoken_derivative"] == "Суть про Jarvis."
+
+
+async def test_emphasis_markers_around_a_term_still_reach_the_engine(make_rig):
+    rig = make_rig(pronunciation=lambda root: _TERMS)
+
+    rig.service.enqueue(
+        VoiceGuideRequest("A canvas.", spoken_text="Ты *Jarvis*?", project=_PROJECT)
+    )
+    await rig.settled(1)
+
+    assert rig.play.clips == ["Ты *Джарвис*?"]
+
+
+async def test_a_request_without_a_project_is_spoken_as_given_and_reads_nothing(
+    make_rig,
+):
+    roots: list[Path] = []
+
+    def loader(root: Path) -> PronunciationDictionary:
+        roots.append(root)
+        return _TERMS
+
+    rig = make_rig(pronunciation=loader)
+
+    rig.service.enqueue(VoiceGuideRequest("A canvas.", spoken_text="Это Jarvis."))
+    await rig.settled(1)
+
+    assert rig.play.clips == ["Это Jarvis."]
+    assert roots == []
+
+
+async def test_the_dictionary_is_read_from_the_root_of_each_requests_project(make_rig):
+    roots: list[Path] = []
+    other = ProjectContext(id="d" * 32, name="Other", root=Path("D:/work/other"))
+
+    def loader(root: Path) -> PronunciationDictionary:
+        roots.append(root)
+        return _NO_TERMS
+
+    rig = make_rig(pronunciation=loader)
+
+    rig.service.enqueue(VoiceGuideRequest("One.", spoken_text="One.", project=_PROJECT))
+    rig.service.enqueue(VoiceGuideRequest("Two.", spoken_text="Two.", project=other))
+    await rig.settled(2)
+
+    assert roots == [_PROJECT.root, other.root]
+
+
+async def test_the_dictionary_of_one_project_is_not_used_for_another_request(make_rig):
+    other = ProjectContext(id="d" * 32, name="Other", root=Path("D:/work/other"))
+    rig = make_rig(
+        pronunciation=lambda root: _TERMS if root == _PROJECT.root else _NO_TERMS
+    )
+
+    rig.service.enqueue(
+        VoiceGuideRequest("One.", spoken_text="Jarvis one.", project=_PROJECT)
+    )
+    rig.service.enqueue(
+        VoiceGuideRequest("Two.", spoken_text="Jarvis two.", project=other)
+    )
+    await rig.settled(2)
+
+    assert " ".join(rig.play.clips) == "Джарвис one. Jarvis two."
+
+
+async def test_an_edited_dictionary_applies_to_the_next_request(make_rig):
+    current = [PronunciationDictionary({"Jarvis": "Джарвис"})]
+    rig = make_rig(pronunciation=lambda root: current[0])
+
+    rig.service.enqueue(
+        VoiceGuideRequest("One.", spoken_text="Jarvis one.", project=_PROJECT)
+    )
+    await rig.settled(1)
+    current[0] = PronunciationDictionary({"Jarvis": "Джарвис второй"})
+    rig.service.enqueue(
+        VoiceGuideRequest("Two.", spoken_text="Jarvis two.", project=_PROJECT)
+    )
+    await rig.settled(2)
+
+    assert " ".join(rig.play.clips) == "Джарвис one. Джарвис второй two."
+
+
+async def test_the_dictionary_is_read_off_the_event_loop_thread(make_rig):
+    threads: list[int] = []
+
+    def loader(root: Path) -> PronunciationDictionary:
+        threads.append(threading.get_ident())
+        return _NO_TERMS
+
+    rig = make_rig(pronunciation=loader)
+
+    rig.service.enqueue(VoiceGuideRequest("C.", spoken_text="Text.", project=_PROJECT))
+    await rig.settled(1)
+
+    assert threads and threads != [threading.get_ident()]
+
+
+async def test_an_invalid_dictionary_is_warned_about_and_the_text_is_spoken_plain(
+    make_rig, caplog
+):
+    def loader(root: Path) -> PronunciationDictionary:
+        raise PronunciationError(
+            "D:/work/demo/.jarvis.local/pronunciation.toml: term 'x': bad"
+        )
+
+    rig = make_rig(pronunciation=loader)
+
+    with caplog.at_level(logging.WARNING, logger="jarvis.dialog.voice_guide"):
+        rig.service.enqueue(
+            VoiceGuideRequest("C.", spoken_text="Это Jarvis.", project=_PROJECT)
+        )
+        await rig.settled(1)
+
+    assert rig.play.clips == ["Это Jarvis."]
+    assert rig.recorder.statuses == [SpeechStatus.SPOKEN]
+    assert rig.error_cues == []
+    warning = next(
+        record for record in caplog.records if record.levelno == logging.WARNING
+    )
+    assert "pronunciation.toml: term 'x': bad" in warning.getMessage()
+
+
+async def test_an_unexpected_loader_failure_is_logged_and_the_text_is_spoken_plain(
+    make_rig, caplog
+):
+    def loader(root: Path) -> PronunciationDictionary:
+        raise RuntimeError("disk on fire")
+
+    rig = make_rig(pronunciation=loader)
+
+    with caplog.at_level(logging.WARNING, logger="jarvis.dialog.voice_guide"):
+        rig.service.enqueue(
+            VoiceGuideRequest("Canvas.", spoken_text="Это Jarvis.", project=_PROJECT)
+        )
+        await rig.settled(1)
+
+    assert rig.play.clips == ["Это Jarvis."]
+    assert rig.recorder.statuses == [SpeechStatus.SPOKEN]
+    assert rig.recorder.calls[0]["canvas"] == "Canvas."
+    assert rig.recorder.calls[0]["spoken_derivative"] == "Это Jarvis."
+    assert rig.error_cues == []
+    failure = next(r for r in caplog.records if r.levelno == logging.ERROR)
+    assert str(_PROJECT.root) in failure.getMessage()
+    assert failure.exc_info is not None
+
+
+async def test_a_request_after_an_invalid_dictionary_uses_the_repaired_one(make_rig):
+    states: list[PronunciationDictionary | PronunciationError] = [
+        PronunciationError("pronunciation.toml: broken"),
+        _TERMS,
+    ]
+
+    def loader(root: Path) -> PronunciationDictionary:
+        state = states.pop(0)
+        if isinstance(state, PronunciationError):
+            raise state
+        return state
+
+    rig = make_rig(pronunciation=loader)
+
+    for _ in range(2):
+        rig.service.enqueue(
+            VoiceGuideRequest("C.", spoken_text="Jarvis.", project=_PROJECT)
+        )
+    await rig.settled(2)
+
+    assert rig.play.clips == ["Jarvis.", "Джарвис."]
+
+
+async def test_the_production_loader_applies_the_projects_file_to_the_speech(
+    make_rig, tmp_path
+):
+    local = tmp_path / ".jarvis.local"
+    local.mkdir()
+    (local / "pronunciation.toml").write_text(
+        '[terms]\n"замок" = "зам+ок"\n', encoding="utf-8"
+    )
+    project = ProjectContext(id="e" * 32, name="Real", root=tmp_path)
+    rig = make_rig(pronunciation=load_pronunciation)
+
+    rig.service.enqueue(
+        VoiceGuideRequest("C.", spoken_text="Старый замок.", project=project)
+    )
+    await rig.settled(1)
+
+    assert rig.play.clips == ["Старый зам+ок."]
 
 
 async def test_fixed_language_mode_tells_the_guide_pass_the_language(make_rig):

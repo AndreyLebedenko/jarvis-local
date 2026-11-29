@@ -1,4 +1,5 @@
-"""Asterisk emphasis markers in one speech unit: which to keep, which to drop."""
+"""Speech markup inside one unit: asterisk emphasis markers (which to keep,
+which to drop) and the `+` stress mark that only a Silero Russian route uses."""
 
 import re
 
@@ -7,6 +8,10 @@ _SENTENCE_PUNCTUATION = "?!.…"
 _CLOSERS_AND_SPACE = " \t\r\n\"'»“”’)]}"
 _MAX_MARKERS_IN_QUESTION = 2
 _MAX_MARKERS_IN_STATEMENT = 1
+_RUSSIAN_VOWELS = "аеёиоуыэюяАЕЁИОУЫЭЮЯ"
+_STRESS_MARK = re.compile(
+    rf"(?:(?<=[\u0400-\u04ff])|(?<![\w+]))\+(?=[{_RUSSIAN_VOWELS}])"
+)
 
 
 def normalize_emphasis(unit: str) -> str:
@@ -25,6 +30,13 @@ def normalize_emphasis(unit: str) -> str:
 
 def strip_emphasis(text: str) -> str:
     return text.replace("*", "")
+
+
+def strip_stress_marks(text: str) -> str:
+    """Removes each `+` that stresses a Russian vowel: directly before a
+    Cyrillic vowel, after a Cyrillic letter or at the start of a word. Every
+    other `+` (`C++`, `2+2`) stays."""
+    return _STRESS_MARK.sub("", text)
 
 
 def _is_question(unit: str) -> bool:

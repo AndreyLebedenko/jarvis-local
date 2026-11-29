@@ -24,6 +24,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 from typing import Any, Protocol
 
 from jarvis.audio.language_segments import text_language
@@ -49,7 +50,12 @@ from jarvis.journal.external_canvas import (
     SpeechOrigin,
     SpeechStatus,
 )
-from jarvis.project import ProjectContext
+from jarvis.project import (
+    ProjectContext,
+    PronunciationDictionary,
+    PronunciationError,
+    load_pronunciation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +140,9 @@ class GuideRecorder(Protocol):
         spoken_derivative_truncated: bool = False,
         project: ProjectContext | None = None,
     ) -> None: ...
+
+
+PronunciationLoader = Callable[[Path], PronunciationDictionary]
 
 
 def _new_signal() -> asyncio.Future[None]:
@@ -228,6 +237,7 @@ class VoiceGuideService:
         canvas_only_origin: SpeechOrigin,
         on_error: Callable[[], Awaitable[None]],
         capacity: int,
+        pronunciation_loader: PronunciationLoader = load_pronunciation,
     ) -> None:
         if canvas_only_origin is SpeechOrigin.CALLER:
             raise ValueError("canvas_only_origin must be derivative or verbatim")
@@ -243,6 +253,7 @@ class VoiceGuideService:
         self._canvas_only_origin = canvas_only_origin
         self._on_error = on_error
         self._capacity = capacity
+        self._pronunciation_loader = pronunciation_loader
         self._pending: deque[_Item] = deque()
         self._dropped: deque[_Item] = deque()
         self._closed = False
@@ -364,10 +375,32 @@ class VoiceGuideService:
         )
         text = await self._text_to_speak(item, speech_language)
         if text is not None:
+            text = await self._with_project_pronunciation(request.project, text)
             trusted = item.origin is SpeechOrigin.CALLER
             await self._play(
                 item, TextReply(text, speech_language, emphasis_trusted=trusted)
             )
+
+    async def _with_project_pronunciation(
+        self, project: ProjectContext | None, text: str
+    ) -> str:
+        """Read fresh for every request, so an edited file applies to the next
+        one. An unusable file costs the dictionary, never the speech."""
+        if project is None:
+            return text
+        try:
+            dictionary = await asyncio.to_thread(
+                self._pronunciation_loader, project.root
+            )
+            return dictionary.apply(text)
+        except PronunciationError as problem:
+            logger.warning("Pronunciation dictionary not applied: %s", problem)
+        except Exception:
+            logger.exception(
+                "Pronunciation dictionary of project %s failed unexpectedly",
+                project.root,
+            )
+        return text
 
     async def _text_to_speak(
         self, item: _Item, speech_language: SpeechLanguage

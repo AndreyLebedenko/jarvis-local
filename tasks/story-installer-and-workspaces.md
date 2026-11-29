@@ -7,7 +7,8 @@ resequenced. Task 1 (`tasks/done/task-installer-1-bootstrap-installer.md`)
 completed 2026-09-27; task 2 (`tasks/done/task-installer-2-path-resolution.md`)
 completed 2026-11-29; task 3 (`tasks/done/task-installer-3-project-manifest.md`)
 task 5 (`tasks/done/task-installer-5-session-project-label.md`) and task 6
-(`tasks/done/task-installer-6-mcp-project-binding.md`) completed 2026-11-29. First consumer: the MCP voice guide (decision 11).
+(`tasks/done/task-installer-6-mcp-project-binding.md`) and task 10
+(`tasks/done/task-installer-10-project-pronunciation.md`) completed 2026-11-29. First consumer: the MCP voice guide (decision 11).
 **Created:** 2026-09-26.
 **Origin:** owner planning dialog, 2026-09-26 ("is there an installer, so
 Jarvis can be deployed into any directory?"), which grew into per-project
@@ -235,7 +236,8 @@ needs the gate).
     Owner decisions 2026-11-29: this task is the pronunciation dictionary only
     (live voice-guide speech, `+` stress marks, no grant needed, not applied on
     Journal replay); voice defaults moved to task 14.
-    Card: `tasks/task-installer-10-project-pronunciation.md`.
+    Card: `tasks/done/task-installer-10-project-pronunciation.md` (completed
+    2026-11-29).
 11. **Visibility.** Status Console surface for the active project, resolved
     paths, and grants, including approval.
 12. **Docs and release verification.** README, `PROJECT.md`, human-run

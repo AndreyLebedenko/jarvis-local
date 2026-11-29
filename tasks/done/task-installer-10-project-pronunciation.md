@@ -1,6 +1,10 @@
 # Task: Installer 10 - project pronunciation dictionary
 
-**Status:** Approved (owner decisions 1-4, 2026-11-29). Not started.
+**Status:** Completed. Implemented and reviewed 2026-11-29 (independent
+review: no blockers; follow-up fixes: any loader failure keeps the speech, a
+UTF-8 BOM is refused with its own message). Human check passed (owner,
+2026-11-29): ZA-mok / za-MOK heard as marked, the Latin term in its spoken
+form.
 **Story:** `story-installer-and-workspaces.md`, task 10 (decisions 9, 11).
 **Predecessor:** `tasks/done/task-installer-6-mcp-project-binding.md`
 (`ProjectContext` travels with every `speak` request as
@@ -111,23 +115,23 @@ project from the per-request context that task 6 added.
 
 ## Acceptance criteria
 
-- [ ] A request bound to project P with a valid dictionary is spoken with
+- [x] A request bound to project P with a valid dictionary is spoken with
       every whole-word, case-insensitive term replaced; text inside words
       (`Jarvisy`) and unbound requests are untouched.
-- [ ] Longest term wins and replaced text is not matched again.
-- [ ] Emphasis markers around a term survive the replacement and still reach
+- [x] Longest term wins and replaced text is not matched again.
+- [x] Emphasis markers around a term survive the replacement and still reach
       the Silero emphasis policy.
-- [ ] A missing file means no replacement; an invalid file (each schema rule
+- [x] A missing file means no replacement; an invalid file (each schema rule
       above) is logged as a warning naming the file and the problem, and the
       request is spoken without a dictionary.
-- [ ] An edited dictionary applies to the next request without a restart.
-- [ ] Stress marks reach the Silero `ru` route and are removed on every other
+- [x] An edited dictionary applies to the next request without a restart.
+- [x] Stress marks reach the Silero `ru` route and are removed on every other
       route; `C++` and `2+2` are unchanged on every route.
-- [ ] The journal event, its stored derivative, and the canvas keep the
+- [x] The journal event, its stored derivative, and the canvas keep the
       original text.
-- [ ] `PROJECT.md` records the file format, the seam, and the stress rule;
+- [x] `PROJECT.md` records the file format, the seam, and the stress rule;
       README names the file.
-- [ ] Human check: one `speak` call bound to a project whose dictionary has a
+- [x] Human check: one `speak` call bound to a project whose dictionary has a
       stress entry and a Latin term; the term is heard in its spoken form and
       the stress falls where marked. Self-sufficient per CLAUDE.md testing
       rule 4.

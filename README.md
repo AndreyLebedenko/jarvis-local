@@ -522,8 +522,8 @@ python -m jarvis.project init <dir> [--name <name>]
 ```
 
 This creates `<dir>/.jarvis.local/project.toml` with a generated project id,
-and refuses to touch a directory that already has one. Nothing in Jarvis reads
-a project yet.
+and refuses to touch a directory that already has one. Only the voice guide
+mode reads a project (see [Voice guide mode](#voice-guide-mode---mcp-mode)).
 
 ## Logs and diagnostics
 
@@ -754,6 +754,17 @@ that directory belongs to (a folder made with `python -m jarvis.project init
 directory, go to their own sessions. A client without roots may pass the
 optional `project` argument, an absolute directory path inside its project.
 See "Architecture: MCP project binding" in [PROJECT.md](PROJECT.md).
+
+Pronunciation: a project may hold `.jarvis.local/pronunciation.toml`, a
+`[terms]` table of `"term" = "how to say it"`, for example `"Kubernetes" =
+"кубернетис"`. A voice guide request from that project is spoken with every
+whole-word, case-insensitive occurrence of a term replaced; the Journal keeps
+the original text. A `+` right before a Russian vowel (`"замок" = "зам+ок"`)
+marks the stress; only a Silero Russian route uses it, every other route drops
+it. The file is read on every call, so an edit applies to the next one; an
+invalid file is logged as a warning and that call is spoken without it.
+Journal replay does not use the file. Format and limits: "Architecture:
+project pronunciation" in [PROJECT.md](PROJECT.md).
 
 Intonation markers: with a Silero v5 Russian model (for example `v5_6_ru`) and
 `emphasis = true` on `[tts.languages.ru]` (off by default, see

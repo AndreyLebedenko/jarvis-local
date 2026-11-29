@@ -6,7 +6,7 @@ import wave
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from jarvis.audio.speech_emphasis import strip_emphasis
+from jarvis.audio.speech_emphasis import strip_emphasis, strip_stress_marks
 from jarvis.audio.tts import LazyAsyncLoad
 from jarvis.core.config import PiperTtsSettings
 from jarvis.core.runtime_paths import PiperPaths
@@ -119,9 +119,9 @@ class PiperEngine:
     async def synthesize(self, text: str, language: str = "ru") -> bytes:
         del language
         voice, synthesis_config = await self._ensure_voice()
+        spoken = strip_emphasis(strip_stress_marks(text))
         return await asyncio.to_thread(
-            piper_chunks_to_wav_bytes,
-            voice.synthesize(strip_emphasis(text), synthesis_config),
+            piper_chunks_to_wav_bytes, voice.synthesize(spoken, synthesis_config)
         )
 
     async def _ensure_voice(self) -> tuple[LoadedPiperVoice, "SynthesisConfig"]:
