@@ -214,6 +214,7 @@ needs the gate).
    by default. Pure logic; the approval UI is part of task 11 or its own card.
 5. **Session project label and scoped retrieval.** Additive session attribute,
    the SQLite prefilter, default and explicit scopes.
+   Card: `tasks/task-installer-5-session-project-label.md` (proposed 2026-11-29).
 6. **Project binding entry points.** The per-request project context; the
    MCP-mode binding first, then standalone `--workspace <dir>` as one context
    per process. First step, before the design is fixed: verify whether Claude
