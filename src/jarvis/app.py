@@ -222,6 +222,7 @@ from jarvis.journal.lifecycle import (
     HistoryProjectionLifecycle,
     JournalHistoryService,
     JournalStoreEventReferenceResolver,
+    SessionProjectHistoryProjection,
     TranscriptHistoryProjection,
 )
 from jarvis.journal.recorder import JournalRecorder
@@ -231,6 +232,10 @@ from jarvis.journal.semantic import (
     CachingQueryEmbeddingProvider,
     OllamaEmbeddingProvider,
     SemanticPassageIndex,
+)
+from jarvis.journal.session_project import (
+    SessionProjectRepository,
+    SessionProjectScope,
 )
 from jarvis.journal.store import JournalReplay, JournalStore
 from jarvis.journal.transcript import (
@@ -491,6 +496,7 @@ class Orchestrator:
         bus: EventBus | None = None,
         journal_recorder: JournalRecorder | None = None,
         history_retrieval_service: HistoryRetrievalService | None = None,
+        session_project_scope: SessionProjectScope | None = None,
         clock: Callable[[], float] | None = None,
         text_input_max_chars: int = DEFAULT_TEXT_INPUT_MAX_CHARS,
         system_prompt_provider: Callable[[bool], str] | None = None,
@@ -540,6 +546,7 @@ class Orchestrator:
         self._bus = bus
         self._journal_recorder = journal_recorder
         self._history_retrieval_service = history_retrieval_service
+        self._session_project_scope = session_project_scope
         self._clock = clock or time.time
         self._text_input_max_chars = text_input_max_chars
         self._max_audio_attachment_clips = max_audio_attachment_clips
@@ -1324,18 +1331,22 @@ class Orchestrator:
             minimum_recent_exchanges=self._history_limits.minimum_recent_exchanges,
         )
         session_ids: tuple[str, ...] = ()
+        current_session_id = (
+            self._journal_recorder.session_id
+            if self._journal_recorder is not None
+            else None
+        )
         if self._is_solo_active():
-            current_session_id = (
-                self._journal_recorder.session_id
-                if self._journal_recorder is not None
-                else None
-            )
             # No session started yet: there is nothing of "this session"
             # to search, and falling through to an unrestricted query
             # would defeat solo mode rather than just finding nothing.
             if current_session_id is None:
                 return (), None
             session_ids = (current_session_id,)
+        elif self._session_project_scope is not None:
+            session_ids = self._session_project_scope.session_ids_for(
+                current_session_id
+            )
         request = build_automatic_retrieval_request(
             history_text, recent_history, session_ids=session_ids
         )
@@ -2049,10 +2060,13 @@ def build_app(
         annotation_semantic=annotation_semantic_index,
         annotation_repository=annotation_overlay_repository,
     )
+    session_project_repository = SessionProjectRepository(journal_store.root)
+    session_project_scope = SessionProjectScope(session_project_repository)
     history_tool_provider = HistoryToolProvider(
         repository=history_corpus_repository,
         retrieval_service=history_retrieval_service,
         solo_session_state=solo_session_state,
+        session_project_scope=session_project_scope,
         # journal_recorder is assigned later in this same function; by the
         # time this closure is actually called (a live tool invocation,
         # long after build_app() returns) it is always bound.
@@ -2100,6 +2114,9 @@ def build_app(
             annotation_semantic_index,
         ),
         annotation_source=annotation_overlay_repository,
+        session_project_projection=SessionProjectHistoryProjection(
+            session_project_repository
+        ),
     )
     journal_history_service = JournalHistoryService(
         journal_store,
@@ -2143,6 +2160,7 @@ def build_app(
         bus=bus,
         journal_recorder=journal_recorder,
         history_retrieval_service=history_retrieval_service,
+        session_project_scope=session_project_scope,
         text_input_max_chars=settings.clipboard.max_chars,
         system_prompt_provider=(
             lambda solo: memory_loader.compose_system_prompt(

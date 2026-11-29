@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from pathlib import Path
 
 from jarvis.core.bus import EventBus
 from jarvis.core.config import HISTORY_TOOL_PROVIDER_NAME, DataBoundary, McpSettings
@@ -20,6 +21,8 @@ from jarvis.journal import (
     HistoryRetrievalSourceMode,
     HistoryRetrievalStatus,
     JournalEventRef,
+    SessionProjectRepository,
+    SessionProjectScope,
 )
 from jarvis.journal.annotation import AnnotationTarget
 from jarvis.journal.external_canvas import MCP_CANVAS_SOURCE
@@ -638,6 +641,7 @@ def _provider(
     read_ranges_result: HistoryBatchRead | None = None,
     solo_session_state: SoloSessionState | None = None,
     current_session_id: str | None = None,
+    session_project_scope: SessionProjectScope | None = None,
 ) -> tuple[FakeRepository, FakeRetrievalService, HistoryToolProvider]:
     repository = FakeRepository(
         read_events_result=read_events_result
@@ -655,6 +659,7 @@ def _provider(
         retrieval_service=retrieval,  # type: ignore[arg-type]
         solo_session_state=solo_session_state,
         current_session_id=lambda: current_session_id,
+        session_project_scope=session_project_scope,
     )
     return repository, retrieval, provider
 
@@ -1167,3 +1172,175 @@ async def test_read_history_labels_the_sent_record_and_a_notice_too():
 
     assert sent["source_kind"] == "proxy_request"
     assert notice["source_kind"] == "proxy_notice"
+
+
+# --- project scope ---------------------------------------------------------
+
+_PROJECT_P = "a" * 32
+_PROJECT_Q = "b" * 32
+_SESSION_P = "20260801-100000-aa01"
+_SESSION_P2 = "20260801-110000-aa02"
+_SESSION_Q = "20260801-120000-bb01"
+_SESSION_FREE = "20260801-130000-cc01"
+_PROJECT_P_VIEW = (_SESSION_P, _SESSION_P2, _SESSION_FREE)
+
+
+def _scope(tmp_path: Path) -> SessionProjectScope:
+    repository = SessionProjectRepository(tmp_path)
+    repository.record_label(_SESSION_P, _PROJECT_P)
+    repository.record_label(_SESSION_P2, _PROJECT_P)
+    repository.record_label(_SESSION_Q, _PROJECT_Q)
+    repository.note_session(_SESSION_FREE)
+    return SessionProjectScope(repository)
+
+
+async def _scoped_search(
+    tmp_path: Path,
+    current_session_id: str | None,
+    arguments: dict | None = None,
+    *,
+    solo: bool = False,
+):
+    _, retrieval, provider = _provider(
+        solo_session_state=SoloSessionState(EventBus(), enabled=solo),
+        current_session_id=current_session_id,
+        session_project_scope=_scope(tmp_path),
+    )
+    result = await provider.call_tool(
+        SEARCH_HISTORY_TOOL_NAME, {"query": "relay", **(arguments or {})}
+    )
+    return result, retrieval
+
+
+async def test_search_history_from_a_project_session_covers_the_project_and_unlabelled(
+    tmp_path,
+):
+    result, retrieval = await _scoped_search(tmp_path, _SESSION_P)
+
+    [query] = retrieval.calls
+    assert query.session_ids == _PROJECT_P_VIEW
+    assert result.structured_content["project_restricted"] is True
+    assert result.structured_content["project_widened"] is False
+    assert "current project" in result.content
+
+
+async def test_search_history_from_an_unlabelled_session_is_not_limited(tmp_path):
+    result, retrieval = await _scoped_search(tmp_path, _SESSION_FREE)
+
+    [query] = retrieval.calls
+    assert query.session_ids == ()
+    assert result.structured_content["project_restricted"] is False
+    assert result.structured_content["project_widened"] is False
+    assert "project" not in result.content
+
+
+async def test_search_history_with_no_current_session_is_not_limited(tmp_path):
+    result, retrieval = await _scoped_search(tmp_path, None)
+
+    [query] = retrieval.calls
+    assert query.session_ids == ()
+    assert result.structured_content["project_restricted"] is False
+
+
+async def test_search_history_all_projects_searches_the_whole_journal_and_says_so(
+    tmp_path,
+):
+    result, retrieval = await _scoped_search(
+        tmp_path, _SESSION_P, {"all_projects": True}
+    )
+
+    [query] = retrieval.calls
+    assert query.session_ids == ()
+    assert result.structured_content["project_widened"] is True
+    assert result.structured_content["project_restricted"] is False
+    assert "whole journal" in result.content
+
+
+async def test_search_history_all_projects_from_an_unlabelled_session_widens_nothing(
+    tmp_path,
+):
+    result, retrieval = await _scoped_search(
+        tmp_path, _SESSION_FREE, {"all_projects": True}
+    )
+
+    [query] = retrieval.calls
+    assert query.session_ids == ()
+    assert result.structured_content["project_widened"] is False
+
+
+async def test_search_history_keeps_only_named_sessions_inside_the_project(tmp_path):
+    result, retrieval = await _scoped_search(
+        tmp_path, _SESSION_P, {"session_ids": [_SESSION_P2, _SESSION_Q]}
+    )
+
+    [query] = retrieval.calls
+    assert query.session_ids == (_SESSION_P2,)
+    assert result.structured_content["project_restricted"] is True
+
+
+async def test_search_history_naming_only_sessions_outside_the_project_finds_nothing(
+    tmp_path,
+):
+    result, retrieval = await _scoped_search(
+        tmp_path, _SESSION_P, {"session_ids": [_SESSION_Q]}
+    )
+
+    assert retrieval.calls == []
+    assert result.is_error is False
+    assert result.structured_content["returned_count"] == 0
+    assert result.structured_content["project_restricted"] is True
+
+
+async def test_search_history_names_a_session_outside_the_project_when_widened(
+    tmp_path,
+):
+    _result, retrieval = await _scoped_search(
+        tmp_path, _SESSION_P, {"session_ids": [_SESSION_Q], "all_projects": True}
+    )
+
+    [query] = retrieval.calls
+    assert query.session_ids == (_SESSION_Q,)
+
+
+async def test_search_history_solo_stays_narrower_than_the_project(tmp_path):
+    result, retrieval = await _scoped_search(tmp_path, _SESSION_P, solo=True)
+
+    [query] = retrieval.calls
+    assert query.session_ids == (_SESSION_P,)
+    assert result.structured_content["solo_restricted"] is True
+    assert result.structured_content["project_restricted"] is False
+
+
+async def test_search_history_all_projects_does_not_lift_solo(tmp_path):
+    result, retrieval = await _scoped_search(
+        tmp_path, _SESSION_P, {"all_projects": True}, solo=True
+    )
+
+    [query] = retrieval.calls
+    assert query.session_ids == (_SESSION_P,)
+    assert result.structured_content["project_widened"] is False
+
+
+async def test_search_history_rejects_a_non_boolean_all_projects(tmp_path):
+    result, retrieval = await _scoped_search(
+        tmp_path, _SESSION_P, {"all_projects": "yes"}
+    )
+
+    assert result.is_error is True
+    assert retrieval.calls == []
+
+
+def test_search_history_documents_the_all_projects_argument() -> None:
+    _, _, provider = _provider()
+    registry = ToolRegistry()
+    provider.register_tools(registry)
+
+    search = next(
+        tool for tool in registry.all() if tool.name == SEARCH_HISTORY_TOOL_NAME
+    )
+
+    assert search.schema["properties"]["all_projects"] == {
+        "type": "boolean",
+        "default": False,
+    }
+    assert "all_projects" in search.description

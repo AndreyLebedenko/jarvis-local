@@ -21,6 +21,7 @@ from jarvis.journal.provenance import (
     ProvenanceDescriptor,
     spoken_derivative_provenance_descriptor,
 )
+from jarvis.journal.sql_in_filter import append_in_filter, in_filter_parameters
 from jarvis.journal.store import JournalStore
 
 # Schema version 2 adds the derived ``effective_text`` column: the text a
@@ -1287,9 +1288,9 @@ def _search_where_parts(request: HistorySearchRequest) -> list[str]:
         where_parts.append("history_corpus_event_fts MATCH ?")
     _append_date_filter(where_parts, request.date_from, "date_from")
     _append_date_filter(where_parts, request.date_to, "date_to")
-    _append_in_filter(where_parts, "session_id", request.session_ids)
-    _append_in_filter(where_parts, "role", request.roles)
-    _append_in_filter(where_parts, "source", request.sources)
+    append_in_filter(where_parts, "session_id", request.session_ids)
+    append_in_filter(where_parts, "role", request.roles)
+    append_in_filter(where_parts, "source", request.sources)
     return where_parts
 
 
@@ -1305,7 +1306,7 @@ def _locator_search_sql(request: HistoryLocatorRequest) -> str:
     # _parse_date_bound below.
     _append_locator_date_filter(where_parts, request.date_from, "date_from")
     _append_locator_date_filter(where_parts, request.date_to, "date_to")
-    _append_in_filter(where_parts, "session_id", request.session_ids)
+    append_in_filter(where_parts, "session_id", request.session_ids)
     where_sql = ("WHERE " + " AND ".join(where_parts)) if where_parts else ""
     return f"""
         SELECT
@@ -1346,7 +1347,7 @@ def _locator_search_parameters(
         parameters.append(match_query)
     _append_locator_date_param(parameters, request.date_from, "date_from")
     _append_locator_date_param(parameters, request.date_to, "date_to")
-    parameters.extend(request.session_ids)
+    parameters.extend(in_filter_parameters(request.session_ids))
     parameters.append(request.limit)
     return parameters
 
@@ -1376,9 +1377,9 @@ def _search_parameters(request: HistorySearchRequest) -> list[str | int | float]
         parameters.append(match_query)
     _append_date_parameters(parameters, request.date_from, "date_from")
     _append_date_parameters(parameters, request.date_to, "date_to")
-    parameters.extend(request.session_ids)
-    parameters.extend(request.roles)
-    parameters.extend(request.sources)
+    parameters.extend(in_filter_parameters(request.session_ids))
+    parameters.extend(in_filter_parameters(request.roles))
+    parameters.extend(in_filter_parameters(request.sources))
     parameters.append(request.limit)
     return parameters
 
@@ -1398,15 +1399,6 @@ def _search_order_sql(order: HistorySearchOrder) -> str:
             session_id,
             event_position
     """
-
-
-def _append_in_filter(
-    where_parts: list[str], column: str, values: tuple[str, ...]
-) -> None:
-    if not values:
-        return
-    placeholders = ", ".join("?" for _ in values)
-    where_parts.append(f"{column} IN ({placeholders})")
 
 
 def _append_date_filter(

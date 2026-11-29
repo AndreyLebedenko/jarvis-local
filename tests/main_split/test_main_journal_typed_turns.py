@@ -27,6 +27,8 @@ from jarvis.journal import (
     HistoryRetrievalSourceMode,
     HistoryRetrievalStatus,
     JournalEventRef,
+    SessionProjectRepository,
+    SessionProjectScope,
 )
 from jarvis.journal.provenance import (
     ProvenanceDescriptor,
@@ -285,6 +287,72 @@ async def test_automatic_retrieval_is_skipped_while_solo_with_no_session_yet():
     assert all(
         "Retrieved history" not in str(message["content"]) for message in messages
     )
+
+
+_PROJECT_P = "a" * 32
+_SESSION_LABELLED = "20260719-100000-fake"
+_SESSION_OTHER_PROJECT = "20260718-100000-other"
+_SESSION_UNLABELLED = "20260717-100000-free"
+
+
+def _project_scope(tmp_path) -> SessionProjectScope:
+    repository = SessionProjectRepository(tmp_path)
+    repository.record_label(_SESSION_LABELLED, _PROJECT_P)
+    repository.record_label(_SESSION_OTHER_PROJECT, "b" * 32)
+    repository.note_session(_SESSION_UNLABELLED)
+    return SessionProjectScope(repository)
+
+
+async def _automatic_retrieval_query(tmp_path, *, current_session_id, solo=False):
+    retrieval_service = _FakeHistoryRetrievalService(
+        HistoryRetrievalResult(HistoryRetrievalStatus.ACCEPTED)
+    )
+    bus = EventBus()
+    journal_recorder = _FakeJournalRecorder()
+    journal_recorder.session_id = current_session_id
+    orchestrator, _backend, _sound_cues = _orchestrator(
+        bus=bus,
+        history_retrieval_service=retrieval_service,
+        journal_recorder=journal_recorder,
+        solo_session_state=SoloSessionState(bus, enabled=solo),
+        session_project_scope=_project_scope(tmp_path),
+    )
+
+    await orchestrator.submit_text_input("what did we discuss")
+
+    return retrieval_service.calls
+
+
+async def test_automatic_retrieval_from_a_project_session_covers_project_and_unlabelled(
+    tmp_path,
+):
+    [query] = await _automatic_retrieval_query(
+        tmp_path, current_session_id=_SESSION_LABELLED
+    )
+
+    assert query.session_ids == (_SESSION_UNLABELLED, _SESSION_LABELLED)
+
+
+async def test_automatic_retrieval_from_an_unlabelled_session_is_not_limited(tmp_path):
+    [query] = await _automatic_retrieval_query(
+        tmp_path, current_session_id=_SESSION_UNLABELLED
+    )
+
+    assert query.session_ids == ()
+
+
+async def test_automatic_retrieval_before_any_session_starts_is_not_limited(tmp_path):
+    [query] = await _automatic_retrieval_query(tmp_path, current_session_id=None)
+
+    assert query.session_ids == ()
+
+
+async def test_automatic_retrieval_solo_stays_narrower_than_the_project(tmp_path):
+    [query] = await _automatic_retrieval_query(
+        tmp_path, current_session_id=_SESSION_LABELLED, solo=True
+    )
+
+    assert query.session_ids == (_SESSION_LABELLED,)
 
 
 async def test_submit_text_input_rejections_are_structured_and_do_not_start_turn():

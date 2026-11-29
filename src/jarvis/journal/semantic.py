@@ -434,7 +434,8 @@ class SemanticPassageIndex:
                 ORDER BY passage_id
                 """
             ).fetchall()
-        return [row for row in rows if _matches_filters(row, request)]
+        session_ids = frozenset(request.session_ids)
+        return [row for row in rows if _matches_filters(row, request, session_ids)]
 
     def _replace_index(
         self,
@@ -769,8 +770,10 @@ def _row_to_passage(row: Sequence[object]) -> SemanticPassage:
     )
 
 
-def _matches_filters(row: Sequence[object], request: SemanticCandidateQuery) -> bool:
-    if request.session_ids and str(row[1]) not in request.session_ids:
+def _matches_filters(
+    row: Sequence[object], request: SemanticCandidateQuery, session_ids: frozenset[str]
+) -> bool:
+    if session_ids and str(row[1]) not in session_ids:
         return False
     timestamp = str(row[3])
     event_date = timestamp[:10]

@@ -24,6 +24,7 @@ from typing import Protocol
 
 from jarvis.journal.annotation import Annotation, AnnotationStatus
 from jarvis.journal.events import parse_journal_timestamp
+from jarvis.journal.sql_in_filter import append_in_filter, in_filter_parameters
 
 
 class AnnotationListSource(Protocol):
@@ -245,12 +246,8 @@ def _search_sql(request: AnnotationSearchRequest) -> str:
         where_parts.append("event_date >= ?")
     if request.date_to is not None:
         where_parts.append("event_date <= ?")
-    if request.session_ids:
-        placeholders = ", ".join("?" for _ in request.session_ids)
-        where_parts.append(f"session_id IN ({placeholders})")
-    if request.sources:
-        placeholders = ", ".join("?" for _ in request.sources)
-        where_parts.append(f"source IN ({placeholders})")
+    append_in_filter(where_parts, "session_id", request.session_ids)
+    append_in_filter(where_parts, "source", request.sources)
     where_sql = ("WHERE " + " AND ".join(where_parts)) if where_parts else ""
     snippet_source = "1" if match_query else "0"
     return f"""
@@ -281,8 +278,8 @@ def _search_parameters(request: AnnotationSearchRequest) -> list[str | int | flo
         parameters.append(request.date_from)
     if request.date_to is not None:
         parameters.append(request.date_to)
-    parameters.extend(request.session_ids)
-    parameters.extend(request.sources)
+    parameters.extend(in_filter_parameters(request.session_ids))
+    parameters.extend(in_filter_parameters(request.sources))
     parameters.append(request.limit)
     return parameters
 

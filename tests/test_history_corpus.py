@@ -1343,6 +1343,46 @@ def test_locator_query_returns_owning_ref_canonical_text_and_derivative_snippet(
     assert hit.provenance.is_canonical is False
 
 
+def test_locator_query_filters_by_more_session_ids_than_the_placeholder_threshold(
+    tmp_path: Path,
+) -> None:
+    store = JournalStore(tmp_path / "journal")
+    inside_ref = store.append(
+        _event(
+            session_id="20260716-153000-ab12",
+            timestamp="2026-07-16T15:30:05+01:00",
+            role="assistant",
+            source="assistant",
+            text="Реле перегрелось после обеда.",
+            metadata={"spoken_derivative": "напоминаю, реле перегрелось из-за пыли"},
+        )
+    )
+    store.append(
+        _event(
+            session_id="20260717-090000-cd34",
+            timestamp="2026-07-17T09:00:05+01:00",
+            role="assistant",
+            source="assistant",
+            text="Реле перегрелось утром.",
+            metadata={"spoken_derivative": "напоминаю, реле перегрелось из-за пыли"},
+        )
+    )
+    repository = HistoryCorpusRepository(store, tmp_path / "derived")
+    repository.rebuild()
+    crowd = tuple(f"20200101-000000-{index:06x}" for index in range(500))
+
+    result = repository.search_locator(
+        HistoryLocatorRequest(
+            query="перегрелось из-за пыли",
+            session_ids=(*crowd, inside_ref.session_id),
+            limit=5,
+        )
+    )
+
+    assert result.status is HistorySearchStatus.ACCEPTED
+    assert [hit.reference for hit in result.hits] == [inside_ref]
+
+
 def test_locator_query_rejects_bad_limit_and_respects_date_filters(
     tmp_path: Path,
 ) -> None:
