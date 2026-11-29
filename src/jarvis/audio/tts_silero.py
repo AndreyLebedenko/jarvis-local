@@ -12,7 +12,11 @@ from typing import Protocol
 import torch
 from num2words import num2words
 
-from jarvis.audio.speech_emphasis import normalize_emphasis, strip_emphasis
+from jarvis.audio.speech_emphasis import (
+    normalize_emphasis,
+    strip_emphasis,
+    strip_stress_marks,
+)
 from jarvis.audio.tts import LazyAsyncLoad
 from jarvis.audio.utils import samples_to_wav_bytes
 from jarvis.core.config import SileroTtsSettings, app_home
@@ -238,9 +242,10 @@ class SileroEngine:
     async def synthesize(self, text: str, language: str = "ru") -> bytes:
         del language
         model = await self._ensure_model()
-        prepared = text
         if self._route.language == "ru":
             prepared = transliterate_latin(normalize_numbers(text))
+        else:
+            prepared = strip_stress_marks(text)
         prepared = self._apply_emphasis_policy(prepared)
         audio_tensor = await asyncio.to_thread(model.synthesize, prepared)
         return samples_to_wav_bytes(audio_tensor, self._route.sample_rate)

@@ -2,7 +2,11 @@ import time
 
 import pytest
 
-from jarvis.audio.speech_emphasis import normalize_emphasis, strip_emphasis
+from jarvis.audio.speech_emphasis import (
+    normalize_emphasis,
+    strip_emphasis,
+    strip_stress_marks,
+)
 
 
 def test_one_marker_in_a_question_is_kept():
@@ -185,3 +189,53 @@ def test_strip_returns_text_without_asterisks_identical():
     text = "Обычная фраза."
 
     assert strip_emphasis(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("зам+ок", "замок"),
+        ("з+амок", "замок"),
+        ("+окна", "окна"),
+        ("Это +окна и зам+ок.", "Это окна и замок."),
+        ("*зам+ок*", "*замок*"),
+        ("(+окна)", "(окна)"),
+        ("Зам+ОК и ЗАМ+ОК", "ЗамОК и ЗАМОК"),
+        ("ж+ёлудь", "жёлудь"),
+        ("в+ёдра, зам+ок, м+ука", "вёдра, замок, мука"),
+    ],
+)
+def test_strip_stress_marks_removes_a_plus_before_a_russian_vowel(text, expected):
+    assert strip_stress_marks(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "C++",
+        "C++ и 2+2",
+        "2+2",
+        "a+b",
+        "Python+я",
+        "x +y",
+        "зам+к",
+        "зам+",
+        "зам+ ок",
+        "+",
+        "++я",
+        "зам++ок",
+        "1+один",
+        "Pyth+on",
+    ],
+)
+def test_strip_stress_marks_keeps_every_other_plus(text):
+    assert strip_stress_marks(text) == text
+
+
+def test_strip_stress_marks_keeps_asterisks():
+    assert strip_stress_marks("*зам+ок*") == "*замок*"
+    assert strip_emphasis(strip_stress_marks("*зам+ок*")) == "замок"
+
+
+def test_strip_stress_marks_returns_empty_text_unchanged():
+    assert strip_stress_marks("") == ""

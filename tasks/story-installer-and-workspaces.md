@@ -235,7 +235,8 @@ needs the gate).
     Owner decisions 2026-11-29: this task is the pronunciation dictionary only
     (live voice-guide speech, `+` stress marks, no grant needed, not applied on
     Journal replay); voice defaults moved to task 14.
-    Card: `tasks/task-installer-10-project-pronunciation.md`.
+    Card: `tasks/task-installer-10-project-pronunciation.md` (implemented
+    2026-11-29, human check pending).
 11. **Visibility.** Status Console surface for the active project, resolved
     paths, and grants, including approval.
 12. **Docs and release verification.** README, `PROJECT.md`, human-run

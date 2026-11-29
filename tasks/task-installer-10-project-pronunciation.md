@@ -1,6 +1,9 @@
 # Task: Installer 10 - project pronunciation dictionary
 
-**Status:** Approved (owner decisions 1-4, 2026-11-29). Not started.
+**Status:** Implemented and reviewed 2026-11-29 (independent review: no
+blockers; follow-up fixes: any loader failure keeps the speech, a UTF-8 BOM
+is refused with its own message). Awaiting the human check
+`manual/installer-10-project-pronunciation-handoff.md`.
 **Story:** `story-installer-and-workspaces.md`, task 10 (decisions 9, 11).
 **Predecessor:** `tasks/done/task-installer-6-mcp-project-binding.md`
 (`ProjectContext` travels with every `speak` request as

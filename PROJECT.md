@@ -1894,7 +1894,9 @@ Modules (each an event-bus participant; no direct module-to-module calls):
   markers (`*word*`): `normalize_emphasis` keeps at most two markers in a
   question (the first and the last) and one in a statement; a marker is one
   word with a letter or a digit, so `**bold**`, `*two words*` and unpaired
-  asterisks lose their asterisks; `strip_emphasis` removes every `*`. Engine
+  asterisks lose their asterisks; `strip_emphasis` removes every `*`;
+  `strip_stress_marks` removes the `+` stress marks a Silero `ru` route alone
+  uses (see "Architecture: project pronunciation"). Engine
   boundary: `SileroEngine` applies `normalize_emphasis` only when the route has
   `emphasis = true` (default off) and `strip_emphasis` otherwise, after the ru
   route's number and Latin conversion; `PiperEngine` always strips. Provenance: only the MCP
@@ -4617,6 +4619,99 @@ nothing in the process holds a "current project".
   (routing, label before first event, forks, blank, `end_session`),
   `tests/test_voice_guide.py`. Human handoff:
   `manual/installer-6-mcp-project-binding-handoff.md`.
+
+## Architecture: project pronunciation (2026-11-29)
+
+Story `tasks/story-installer-and-workspaces.md`, task 10 (decisions 9, 11;
+`tasks/task-installer-10-project-pronunciation.md`). A project may ship the
+terms it uses and how to say them; the MCP voice guide applies them to what it
+speaks for a request bound to that project (see "Architecture: MCP project
+binding" for the binding).
+
+- **File.** `<project>/.jarvis.local/pronunciation.toml`, optional, written by
+  hand (no creation command, no UI). One table, strict like `project.toml`:
+
+  ```toml
+  [terms]
+  "Kubernetes" = "кубернетис"
+  "замок" = "зам+ок"
+  ```
+
+  Any other top-level key is an error naming it; a file without `[terms]`
+  (empty, or comments only) is an empty dictionary. Keys and values are
+  non-empty strings without control characters (Unicode categories `Cc`,
+  `Cs`); a key is at most 100 characters, a value at most 200, the table at
+  most 500 entries, the file at most 64 KiB (counted in bytes, read UTF-8).
+  Keys that are equal after `str.casefold()` are a duplicate and refused. A `+`
+  in a value is allowed only as a stress mark (see below). A missing file is
+  an empty dictionary; an unreadable, oversized, BOM-prefixed (UTF-8 byte order mark), malformed or invalid one
+  raises `PronunciationError`, whose message names the file and, for an entry,
+  the term (`<path>: term 'Jarvis': the spoken form ...`).
+- **Code.** `src/jarvis/project/pronunciation.py`: `PronunciationDictionary`
+  (the terms and `apply(text)`) and `PronunciationError`.
+  `src/jarvis/project/pronunciation_loading.py`: `load_pronunciation(root)`
+  (reads the file, applies the size cap, a missing file gives the empty
+  dictionary) over the pure `parse_pronunciation(text, path)`. The parser
+  borrows the stress rule from `jarvis.audio.speech_emphasis`, the one
+  dependency of the project package on the audio package.
+- **Applying.** `apply(text)`: every whole-word occurrence of a key is
+  replaced by its value. Whole word means not preceded or followed by a
+  letter, digit or underscore (`\w`), so `*Kubernetes*`, `(Kubernetes)` and
+  `Kubernetes,` match and `Kubernetesy`, `my_Kubernetes` do not. Matching is
+  case-insensitive on the casefolded text (the replaced span is mapped back to
+  the original, since casefold can lengthen a character). One regex pass,
+  longest key first at each position: a replacement is never matched again.
+  Keys may contain non-word characters (`C++`, `node.js`, phrases).
+- **Seam.** `VoiceGuideService._speak` (`dialog/voice_guide.py`) takes the
+  text from `_text_to_speak` (all three origins: caller `spoken_text`, verbatim
+  canvas, local guide derivative) and, when `request.project` is not `None`,
+  runs `load_pronunciation(project.root)` in a thread
+  (`asyncio.to_thread`), then `apply`, before the `TextReply` is built. The
+  loader is the injectable `pronunciation_loader` constructor argument
+  (default `load_pronunciation`). The file is read again for every request, so
+  an edit applies to the next call without a restart; nothing is cached. An
+  invalid file logs a warning (`Pronunciation dictionary not applied: <error>`)
+  and that request is spoken as given; speech is never refused because of it: any other exception from the loader or `apply` is logged with its traceback, naming the project root, and the text is likewise spoken as given.
+  The language of the `TextReply` is decided from the canvas before the
+  replacement, as before. The journal event, the stored spoken derivative
+  (`item.derivative`, built from the request and the guide text, not from the
+  replaced text) and the canvas keep the original text. The guide pass prompt
+  does not mention the dictionary.
+- **Stress mark.** `strip_stress_marks` in `audio/speech_emphasis.py`, next to
+  `strip_emphasis`: a stress mark is a `+` directly before a Russian vowel
+  (`аеёиоуыэюя`, either case) that stands right after a Cyrillic letter
+  (`зам+ок`) or at the start of a word (`+окна`; not after a letter, digit,
+  `_` or `+`). `C++`, `2+2`, `a+b`, `зам+к` and a trailing `+` are not marks.
+  The parser accepts a value only if removing its stress marks leaves no `+`.
+  The mark is passed to the model on a Silero route whose `language` is `ru`
+  (after `normalize_numbers` and `transliterate_latin`, which do not touch
+  `+`; a mark inside an emphasis marker `*зам+ок*` follows the emphasis
+  policy of the route). Every other route removes exactly the marks before
+  synthesis: `SileroEngine` with a non-`ru` `language`, and `PiperEngine`
+  (which then strips emphasis markers as before). The speech unit buffers
+  treat `+` as neutral punctuation: a mark neither splits a word nor ends a
+  sentence (tests in `tests/test_stress_mark_boundary.py`).
+- **Verified fact status.** Whether Silero v5 actually stresses the marked
+  vowel is settled only by the human check
+  (`manual/installer-10-project-pronunciation-handoff.md`); until it is
+  reported, "the Silero ru route passes the mark to the model" is all that is
+  known.
+- **Trust (decision 3).** No grant: the file lives in Jarvis's own
+  `.jarvis.local/`, changes only what is spoken, and is capped and validated.
+- **Replay gap (decision 4).** Journal replay, standalone dialog speech and
+  personal-proxy speech do not use the dictionary. Replaying an MCP canvas
+  would need the project's path, and the journal keeps only the project id;
+  revisit when task 4 stores project paths in the app home. A replayed
+  derivative therefore still contains the original terms (never a stress
+  mark: the stored text is the unreplaced one).
+- **Not here.** Project voice defaults (language, verbosity, default `speak`
+  guidance) are a separate later card (story task 14).
+- **Verification.** Pure tests: `tests/test_project_pronunciation.py` (each
+  schema rule, apply rules, file reading), `tests/test_speech_emphasis.py`
+  (`strip_stress_marks`), `tests/test_stress_mark_boundary.py` (Silero `ru` and
+  non-`ru`, Piper, unit buffers), `tests/test_voice_guide.py` (seam, journal,
+  invalid file, edit, thread). Human handoff:
+  `manual/installer-10-project-pronunciation-handoff.md`.
 
 ## Architecture: deployment (2026-11-24)
 
