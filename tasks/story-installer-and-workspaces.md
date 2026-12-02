@@ -235,6 +235,10 @@ needs the gate).
    Card: `tasks/done/task-installer-6-mcp-project-binding.md` (completed 2026-11-29).
 7. **Untrusted-text gate.** Turn-level taint, gated `remember` and MCP egress,
    prominent journal and log markers.
+   Owner decisions 2026-11-29: block (no confirmation), for the rest of the
+   turn; sources are MCP results and project file content; egress is MCP
+   tools with a `lan`, `internet` or `unknown` boundary.
+   Card: `tasks/task-installer-7-untrusted-text-gate.md`.
 8. **Project notes.** Store, edit, archive with provenance, freshness anchors.
 9. **Project file index.** Read-only indexing and search over granted paths.
 10. **Project voice.** Pronunciation dictionary into TTS, voice defaults.
@@ -267,8 +271,8 @@ needs the gate).
 5. **Access log location.** What Jarvis read in a project and under which
    grant: app-home log keyed by project id (recommended, next to the grants)
    or inside `.jarvis.local/`.
-6. **Gate shape.** Confirm or block; per turn or per session; how a
-   confirmation is asked in voice-only mode.
+6. ~~Gate shape.~~ Resolved 2026-11-29 (task 7, owner): block for the rest of
+   the turn, no confirmation; journal and log markers.
 7. ~~Lookup above the app home.~~ Resolved 2026-11-29 (task 6, owner): no
    boundary. Creation keeps projects out of the installation; a project that
    encloses it was created there on purpose, so `find_project` stays as is.
