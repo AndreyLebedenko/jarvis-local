@@ -3027,6 +3027,11 @@ function _journalEventBodyText(event) {
   if (event.source === "proxy_notice" && event.metadata) {
     return proxyNoticeText(event.metadata.notice_kind, event.metadata.notice_detail);
   }
+  if (event.source === "gate" && event.metadata) {
+    return uiString("journal_gate_refusal")
+      .replace("{blocked}", String(event.metadata.blocked_tool))
+      .replace("{source}", String(event.metadata.tainting_tool));
+  }
   if (_journalSentHidesSystemPrompt(event)) return event.proxy_sent.request_text;
   return event.text;
 }

@@ -351,6 +351,7 @@ def _drive_turn(retrieval_service, bus: EventBus | None = None):
         _FakeSoundCues(),
         bus=bus,
         history_retrieval_service=retrieval_service,
+        toolless_backend=backend,
     )
     return orchestrator, backend, recorder
 

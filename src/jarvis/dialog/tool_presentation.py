@@ -18,6 +18,7 @@ from jarvis.dialog.thinking_mode import ReasoningLevel
 from jarvis.tools.interception import ToolDispatchResult
 from jarvis.tools.json_types import JSONObject
 from jarvis.tools.registry import RegisteredTool, ToolRegistry
+from jarvis.tools.turn_taint import TurnTaint
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ class DialogTransport(Protocol):
 
 class ToolCallDispatcher(Protocol):
     async def dispatch(
-        self, tool_name: str, arguments: JSONObject
+        self, tool_name: str, arguments: JSONObject, turn_taint: TurnTaint
     ) -> ToolDispatchResult: ...
 
 
@@ -267,6 +268,7 @@ class ToolAwareDialog:
 
         calls_used = 0
         force_text = False
+        turn_taint = TurnTaint()
         while True:
             response = await self._read_response(
                 current_messages,
@@ -296,7 +298,7 @@ class ToolAwareDialog:
 
             current_messages.append(response.assistant_message)
             calls_used, stop_reason = await self._dispatch_calls(
-                calls, calls_used, current_messages
+                calls, calls_used, current_messages, turn_taint
             )
 
             if calls_used >= self._max_tool_calls:
@@ -318,6 +320,7 @@ class ToolAwareDialog:
         calls: Sequence[ParsedToolCall],
         calls_used: int,
         messages: list[Message],
+        turn_taint: TurnTaint,
     ) -> tuple[int, str | None]:
         stop_reason: str | None = None
         for index, call in enumerate(calls):
@@ -329,7 +332,9 @@ class ToolAwareDialog:
                 stop_reason = call.error or "Malformed tool arguments."
                 messages.append(self._presentation.error_message(stop_reason))
                 continue
-            result = await self._dispatcher.dispatch(call.name, call.arguments)
+            result = await self._dispatcher.dispatch(
+                call.name, call.arguments, turn_taint
+            )
             calls_used += 1
             messages.append(self._presentation.result_message(result))
             if result.images_b64:

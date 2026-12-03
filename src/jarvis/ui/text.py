@@ -230,6 +230,10 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "tool_call_rejected_provider_unavailable": (
             "Tool call to {tool} rejected: provider {provider} is unavailable"
         ),
+        "tool_call_rejected_untrusted_turn": (
+            "Tool call to {tool} blocked: this turn already read untrusted "
+            "text from {source}"
+        ),
         "mcp_tool_adapter_rejected": (
             "MCP server {server} does not match its configured tool adapter"
         ),
@@ -396,6 +400,10 @@ _MESSAGES: dict[str, dict[str, str]] = {
         ),
         "tool_call_rejected_provider_unavailable": (
             "Вызов «{tool}» отклонён: провайдер «{provider}» недоступен"
+        ),
+        "tool_call_rejected_untrusted_turn": (
+            "Вызов «{tool}» заблокирован: в этом ходе уже прочитан "
+            "недоверенный текст от «{source}»"
         ),
         "mcp_tool_adapter_rejected": (
             "MCP-сервер {server} не соответствует настроенному адаптеру инструментов"

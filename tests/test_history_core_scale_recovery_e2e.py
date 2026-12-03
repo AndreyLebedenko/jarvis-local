@@ -247,6 +247,7 @@ def _drive_turn(retrieval_service, text: str):
         _FakeSoundCues(),
         bus=bus,
         history_retrieval_service=retrieval_service,
+        toolless_backend=backend,
     )
     return orchestrator, backend, recorder
 

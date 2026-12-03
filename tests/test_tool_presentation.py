@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator, Sequence
 import pytest
 
 from jarvis.core.bus import EventBus
-from jarvis.core.config import GenerationOptions
+from jarvis.core.config import DataBoundary, GenerationOptions
 from jarvis.dialog.backend import LatencyMetrics, ResponseComplete, ResponseToken
 from jarvis.dialog.thinking_mode import ReasoningLevel
 from jarvis.dialog.tool_presentation import (
@@ -13,8 +13,10 @@ from jarvis.dialog.tool_presentation import (
     ToolAwareDialog,
     build_tool_presentation,
 )
-from jarvis.tools.interception import ToolDispatchResult
+from jarvis.tools.interception import ToolDispatcher, ToolDispatchResult
+from jarvis.tools.mcp_client import ToolCallResult
 from jarvis.tools.registry import RegisteredTool, ToolRegistry
+from jarvis.tools.turn_taint import TurnTaint
 
 NO_OPTIONS = GenerationOptions()
 TRANSPORT_COMPLETION = ResponseComplete(
@@ -112,11 +114,13 @@ class FakeDispatcher:
     def __init__(self, results: Sequence[ToolDispatchResult]) -> None:
         self.results = list(results)
         self.calls: list[tuple[str, dict[str, object]]] = []
+        self.turn_taints: list[TurnTaint] = []
 
     async def dispatch(
-        self, tool_name: str, arguments: dict[str, object]
+        self, tool_name: str, arguments: dict[str, object], turn_taint: TurnTaint
     ) -> ToolDispatchResult:
         self.calls.append((tool_name, arguments))
+        self.turn_taints.append(turn_taint)
         return self.results.pop(0)
 
 
@@ -1051,3 +1055,144 @@ async def test_iter_chat_delegates_straight_to_the_transport():
     assert backend.raw_calls[0]["messages"] == [{"role": "user", "content": "probe"}]
     assert backend.raw_calls[0]["images_b64"] == ["img"]
     assert backend.legacy_calls == []
+
+
+@pytest.mark.asyncio
+async def test_every_dispatch_of_one_turn_shares_that_turns_taint():
+    backend = FakeBackend(
+        [
+            _native_calls(("search_web", {"query": "a"})),
+            _native_calls(("search_web", {"query": "b"})),
+            _done("done"),
+        ]
+    )
+    dispatcher = FakeDispatcher(
+        [
+            ToolDispatchResult(ok=True, correlation_id="1", content="a"),
+            ToolDispatchResult(ok=True, correlation_id="2", content="b"),
+        ]
+    )
+    dialog = ToolAwareDialog(
+        backend,
+        EventBus(),
+        _registry(_tool()),
+        dispatcher,
+        NativeToolPresentation(),
+        max_tool_calls_per_turn=3,
+    )
+
+    await dialog.chat([{"role": "user", "content": "q"}], options=NO_OPTIONS)
+
+    first, second = dispatcher.turn_taints
+    assert first is second
+
+
+@pytest.mark.asyncio
+async def test_each_turn_gets_a_fresh_taint():
+    backend = FakeBackend(
+        [
+            _native_calls(("search_web", {"query": "a"})),
+            _done("one"),
+            _native_calls(("search_web", {"query": "b"})),
+            _done("two"),
+        ]
+    )
+    dispatcher = FakeDispatcher(
+        [
+            ToolDispatchResult(ok=True, correlation_id="1", content="a"),
+            ToolDispatchResult(ok=True, correlation_id="2", content="b"),
+        ]
+    )
+    dialog = ToolAwareDialog(
+        backend,
+        EventBus(),
+        _registry(_tool()),
+        dispatcher,
+        NativeToolPresentation(),
+        max_tool_calls_per_turn=3,
+    )
+
+    await dialog.chat([{"role": "user", "content": "q1"}], options=NO_OPTIONS)
+    await dialog.chat([{"role": "user", "content": "q2"}], options=NO_OPTIONS)
+
+    first, second = dispatcher.turn_taints
+    assert first is not second
+
+
+class _RecordingClient:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def call_tool(self, name, arguments):
+        self.calls.append(name)
+        return ToolCallResult(content=f"{name} done")
+
+
+def _gated_loop(backend: FakeBackend):
+    lookup = RegisteredTool(
+        name="lookup",
+        description="",
+        schema={"type": "object"},
+        provider="search",
+        data_boundary=DataBoundary.LOCAL,
+    )
+    send = RegisteredTool(
+        name="send",
+        description="",
+        schema={"type": "object"},
+        provider="search",
+        data_boundary=DataBoundary.INTERNET,
+    )
+    registry = _registry(lookup, send)
+    client = _RecordingClient()
+    dispatcher = ToolDispatcher(
+        EventBus(), registry, {"search": client}.get, lambda _p: True, lambda _p: None
+    )
+    dialog = ToolAwareDialog(
+        backend,
+        EventBus(),
+        registry,
+        dispatcher,
+        NativeToolPresentation(),
+        max_tool_calls_per_turn=5,
+    )
+    return dialog, client
+
+
+@pytest.mark.asyncio
+async def test_the_model_reads_the_refusal_and_the_blocked_call_never_runs():
+    backend = FakeBackend(
+        [
+            _native_calls(("lookup", {})),
+            _native_calls(("send", {"to": "x"})),
+            _done("I could not send it."),
+        ]
+    )
+    dialog, client = _gated_loop(backend)
+
+    await dialog.chat([{"role": "user", "content": "q"}], options=NO_OPTIONS)
+
+    assert client.calls == ["lookup"]
+    last_tool_message = [
+        m for m in backend.raw_calls[-1]["messages"] if m["role"] == "tool"
+    ][-1]
+    assert "untrusted text from 'lookup'" in last_tool_message["content"]
+
+
+@pytest.mark.asyncio
+async def test_the_same_call_runs_in_the_next_turn_after_a_refusal():
+    backend = FakeBackend(
+        [
+            _native_calls(("lookup", {})),
+            _native_calls(("send", {})),
+            _done("refused"),
+            _native_calls(("send", {})),
+            _done("sent"),
+        ]
+    )
+    dialog, client = _gated_loop(backend)
+    await dialog.chat([{"role": "user", "content": "q1"}], options=NO_OPTIONS)
+
+    await dialog.chat([{"role": "user", "content": "q2"}], options=NO_OPTIONS)
+
+    assert client.calls == ["lookup", "send"]

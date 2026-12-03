@@ -195,6 +195,7 @@ def _orchestrator(
         session_file_scope=session_file_scope,
         on_turn_start=on_turn_start,
         tts_language_mode=tts_language_mode,
+        toolless_backend=backend,
     )
     return orchestrator, backend, sound_cues
 

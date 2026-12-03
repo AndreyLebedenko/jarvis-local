@@ -31,6 +31,8 @@ JOURNAL_STRING_KEYS = (
     "journal_source_assistant",
     "journal_source_fork",
     "journal_source_context",
+    "journal_source_gate",
+    "journal_gate_refusal",
     "journal_search_label",
     "journal_search_placeholder",
     "journal_search_date_from",
@@ -454,6 +456,25 @@ def test_new_context_event_body_is_localized_not_the_stored_text():
     assert 'event.metadata.kind === "new_context"' in body
     assert 'uiString("journal_new_context_event")' in body
     assert "return event.text;" in body
+
+
+def test_gate_event_body_is_localized_from_its_metadata_naming_both_tools():
+    body = APP_JS.split("function _journalEventBodyText(")[1].split("\n}")[0]
+    assert 'event.source === "gate"' in body
+    assert 'uiString("journal_gate_refusal")' in body
+    assert "event.metadata.blocked_tool" in body
+    assert "event.metadata.tainting_tool" in body
+
+
+def test_gate_event_text_has_a_placeholder_for_each_tool_in_both_languages():
+    for language in ("en", "ru"):
+        text = _string_catalog(language)["journal_gate_refusal"]
+        assert "{blocked}" in text
+        assert "{source}" in text
+
+
+def test_system_role_journal_lines_are_styled_as_visible_system_lines():
+    assert '.journal-msg[data-role="system"]' in STYLE_CSS
 
 
 def test_placeholder_session_titles_are_localized_by_kind():

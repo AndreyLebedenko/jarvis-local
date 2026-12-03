@@ -1,6 +1,6 @@
 # Task: Installer 7 - untrusted-text gate
 
-**Status:** Approved (owner decisions 1-4, 2026-11-29). Not started.
+**Status:** Completed. Approved 2026-11-29 (owner decisions 1-4); implemented 2026-12-03.
 **Story:** `story-installer-and-workspaces.md`, task 7 (decision 8; open
 question 6).
 **Predecessor:** `tasks/done/task-installer-4-grant-store.md` (grants exist;
@@ -104,17 +104,17 @@ Resolves story open question 6.
 
 ## Acceptance criteria
 
-- [ ] After an MCP tool result in a turn, `remember` and a non-local MCP call
+- [x] After an MCP tool result in a turn, `remember` and a non-local MCP call
       in the same turn are refused with `tool_call_rejected_untrusted_turn`;
       nothing reaches the provider or the memory files.
-- [ ] Before any taint, and in the next turn, the same calls run normally.
-- [ ] A local MCP tool and builtin tools other than `remember` are never
+- [x] Before any taint, and in the next turn, the same calls run normally.
+- [x] A local MCP tool and builtin tools other than `remember` are never
       gated; a local MCP tool still taints the turn.
-- [ ] An MCP call that returned an error still taints the turn.
-- [ ] A builtin tool declared `taints_turn` taints the turn (test-only tool).
-- [ ] Each refusal produces one WARNING log line and one journal system event
+- [x] An MCP call that returned an error still taints the turn.
+- [x] A builtin tool declared `taints_turn` taints the turn (test-only tool).
+- [x] Each refusal produces one WARNING log line and one journal system event
       naming the blocked and the tainting tool, without the full arguments.
-- [ ] The taint is per turn: two turns never share it, and nothing at module
+- [x] The taint is per turn: two turns never share it, and nothing at module
       or process level holds it.
-- [ ] `PROJECT.md` records the gate (declarations, lifetime, rule, markers)
+- [x] `PROJECT.md` records the gate (declarations, lifetime, rule, markers)
       and the resolved open question; the story is updated.

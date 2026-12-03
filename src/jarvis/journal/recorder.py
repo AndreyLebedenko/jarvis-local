@@ -29,6 +29,12 @@ from jarvis.journal.external_canvas import (
     SpeechStatus,
 )
 from jarvis.journal.fork import ForkSeedDropReport
+from jarvis.journal.gate_refusal import (
+    BLOCKED_TOOL_METADATA_KEY,
+    GATE_SOURCE,
+    TAINTING_TOOL_METADATA_KEY,
+    gate_refusal_text,
+)
 from jarvis.journal.proxy_exchange import (
     DECISION_METADATA_KEY,
     DOUBT_KINDS_METADATA_KEY,
@@ -303,6 +309,29 @@ class JournalRecorder:
                 NOTICE_KIND_METADATA_KEY: kind,
                 NOTICE_DETAIL_METADATA_KEY: detail,
             },
+        )
+
+    async def record_gate_refusal(
+        self, *, blocked_tool: str, tainting_tool: str
+    ) -> None:
+        """Marks, in the current session, a tool call the untrusted-text gate
+        refused. Names both tools and nothing of the call's arguments."""
+        if not self._enabled:
+            return
+        timestamp = self._now()
+        self._schedule(
+            self._append_event(
+                session_id=self._session(timestamp),
+                timestamp=timestamp,
+                source=GATE_SOURCE,
+                role="system",
+                text=gate_refusal_text(blocked_tool, tainting_tool),
+                media=(),
+                metadata={
+                    BLOCKED_TOOL_METADATA_KEY: blocked_tool,
+                    TAINTING_TOOL_METADATA_KEY: tainting_tool,
+                },
+            )
         )
 
     async def _record_proxy_event(

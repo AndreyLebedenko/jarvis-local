@@ -622,8 +622,13 @@ async def test_fork_from_journal_session_seeds_history_and_records_provenance(
     recorder = JournalRecorder(
         store, clock=lambda: datetime.fromisoformat("2026-07-19T10:00:00+01:00")
     )
+    backend = _FakeBackend()
     orchestrator = Orchestrator(
-        _FakeBackend(), history, _FakeSoundCues(), journal_recorder=recorder
+        backend,
+        history,
+        _FakeSoundCues(),
+        journal_recorder=recorder,
+        toolless_backend=backend,
     )
 
     result = await orchestrator.fork_from_journal_session(
@@ -662,7 +667,10 @@ async def test_fork_from_journal_session_seeds_history_and_records_provenance(
 async def test_fork_from_journal_session_rejects_busy_without_changing_history():
     history = ConversationHistory()
     history.add("user", "existing")
-    orchestrator = Orchestrator(_FakeBackend(), history, _FakeSoundCues())
+    backend = _FakeBackend()
+    orchestrator = Orchestrator(
+        backend, history, _FakeSoundCues(), toolless_backend=backend
+    )
     orchestrator._busy = True
 
     result = await orchestrator.fork_from_journal_session(
@@ -693,7 +701,10 @@ async def test_fork_from_journal_session_rejects_busy_without_changing_history()
 
 
 async def test_fork_from_journal_session_reports_oversize_turn():
-    orchestrator = Orchestrator(_FakeBackend(), ConversationHistory(), _FakeSoundCues())
+    backend = _FakeBackend()
+    orchestrator = Orchestrator(
+        backend, ConversationHistory(), _FakeSoundCues(), toolless_backend=backend
+    )
 
     result = await orchestrator.fork_from_journal_session(
         source_session_id="20260718-150000-ab12",
@@ -744,6 +755,7 @@ async def test_start_new_context_clears_history_and_records_blank_session(
         _FakeSoundCues(),
         journal_recorder=recorder,
         system_prompt_provider=next_prompt,
+        toolless_backend=backend,
     )
 
     result = await orchestrator.start_new_context()
@@ -765,7 +777,10 @@ async def test_start_new_context_clears_history_and_records_blank_session(
 async def test_start_new_context_rejects_busy_without_changing_history():
     history = ConversationHistory()
     history.add("user", "existing")
-    orchestrator = Orchestrator(_FakeBackend(), history, _FakeSoundCues())
+    backend = _FakeBackend()
+    orchestrator = Orchestrator(
+        backend, history, _FakeSoundCues(), toolless_backend=backend
+    )
     orchestrator._busy = True
 
     result = await orchestrator.start_new_context()
@@ -787,6 +802,7 @@ async def test_system_prompt_provider_is_sampled_on_session_start_only():
         history,
         _FakeSoundCues(),
         system_prompt_provider=next_prompt,
+        toolless_backend=backend,
     )
 
     await orchestrator.submit_text_input("first")
@@ -817,6 +833,7 @@ async def test_system_prompt_provider_receives_solo_state_at_session_start():
         _FakeSoundCues(),
         system_prompt_provider=prompt_for,
         solo_session_state=solo,
+        toolless_backend=backend,
     )
 
     await orchestrator.submit_text_input("first")
