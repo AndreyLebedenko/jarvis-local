@@ -53,9 +53,9 @@ from jarvis.journal.external_canvas import (
 from jarvis.project import (
     ProjectContext,
     PronunciationDictionary,
-    PronunciationError,
     load_pronunciation,
 )
+from jarvis.project.spoken_pronunciation import ProjectPronunciation
 
 logger = logging.getLogger(__name__)
 
@@ -388,19 +388,9 @@ class VoiceGuideService:
         one. An unusable file costs the dictionary, never the speech."""
         if project is None:
             return text
-        try:
-            dictionary = await asyncio.to_thread(
-                self._pronunciation_loader, project.root
-            )
-            return dictionary.apply(text)
-        except PronunciationError as problem:
-            logger.warning("Pronunciation dictionary not applied: %s", problem)
-        except Exception:
-            logger.exception(
-                "Pronunciation dictionary of project %s failed unexpectedly",
-                project.root,
-            )
-        return text
+        return await ProjectPronunciation(
+            project, self._pronunciation_loader, logger
+        ).apply(text)
 
     async def _text_to_speak(
         self, item: _Item, speech_language: SpeechLanguage

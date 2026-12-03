@@ -68,7 +68,12 @@ class JournalRecorder:
         bus: EventBus | None = None,
         clock: Callable[[], datetime] | None = None,
         logger: logging.Logger | None = None,
+        process_project_id: str | None = None,
     ) -> None:
+        """process_project_id is the project a whole standalone run works in:
+        every session this recorder starts is labelled with it before its
+        first event. A fork whose source session carries a label keeps that
+        label."""
         self._store = store
         self._enabled = enabled
         self._bus = bus
@@ -76,6 +81,8 @@ class JournalRecorder:
         self._logger = logger or logging.getLogger(__name__)
         self._session_id: str | None = None
         self._session_project_id: str | None = None
+        self._process_project_id = process_project_id
+        self._awaiting_process_label: set[str] = set()
         self._session_routing_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
         self._tail: asyncio.Task[None] | None = None
@@ -420,6 +427,7 @@ class JournalRecorder:
     def end_session(self) -> None:
         """The next event opens a new session; events already scheduled keep
         the session id they were scheduled with."""
+        self._forget_label_wait_after_pending_events(self._session_id)
         self._session_id = None
         self._session_project_id = None
         self._media_counter = 0
@@ -439,10 +447,24 @@ class JournalRecorder:
             return self._begin_session(new_session_id(timestamp))
         return self._session_id
 
+    def _forget_label_wait_after_pending_events(self, session_id: str | None) -> None:
+        """A left session stops waiting for its label once the events already
+        scheduled for it have run (they still write the label first), so a
+        session whose label cannot be written is not remembered forever."""
+        if session_id in self._awaiting_process_label:
+
+            async def forget() -> None:
+                self._awaiting_process_label.discard(session_id)
+
+            self._schedule(forget())
+
     def _begin_session(self, session_id: str) -> str:
+        self._forget_label_wait_after_pending_events(self._session_id)
         self._session_id = session_id
         self._session_project_id = None
         self._media_counter = 0
+        if self._process_project_id is not None:
+            self._awaiting_process_label.add(session_id)
         return session_id
 
     async def _session_of_project(
@@ -463,6 +485,7 @@ class JournalRecorder:
 
     async def _label_current_session(self, session_id: str, project_id: str) -> None:
         await self._label_session(session_id, project_id)
+        self._awaiting_process_label.discard(session_id)
         if self._session_id == session_id:
             self._session_project_id = project_id
 
@@ -576,6 +599,12 @@ class JournalRecorder:
         media: tuple[str, ...],
         metadata: dict[str, JSONValue] | None = None,
     ) -> None:
+        process_project_id = self._process_project_id
+        if (
+            process_project_id is not None
+            and session_id in self._awaiting_process_label
+        ):
+            await self._label_current_session(session_id, process_project_id)
         event = JournalEvent(
             session_id=session_id,
             timestamp=timestamp.isoformat(),

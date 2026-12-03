@@ -13,6 +13,11 @@ from pathlib import Path
 from typing import Protocol
 
 from jarvis.app_logger import logger
+from jarvis.app_project import (
+    project_options,
+    report_project_startup,
+    workspace_launch_options,
+)
 from jarvis.app_proxy import (
     announce_running,
     launch_proxy_instead_of_warm_up,
@@ -271,6 +276,8 @@ from jarvis.personal_proxy.startup.startup import (
     require_configured,
 )
 from jarvis.personal_proxy.startup.startup_failure import StartupFailureKind
+from jarvis.project import ProjectContext
+from jarvis.project.spoken_pronunciation import ProjectPronunciation
 from jarvis.tools.builtin import CAMERA_TOOL_NAME, BuiltinToolProvider
 from jarvis.tools.history import HistoryToolProvider
 from jarvis.tools.host import (
@@ -279,6 +286,7 @@ from jarvis.tools.host import (
     ToolEnablementChanged,
 )
 from jarvis.tools.interception import UntrustedTurnRefusal
+from jarvis.tools.project_access import ProjectToolAccess
 from jarvis.tools.registry import ToolRegistry
 from jarvis.ui.contract import (
     DataLocality,
@@ -1821,6 +1829,11 @@ class App:
     personal_proxy: PersonalProxyRuntime | None = None
     personal_proxy_failure: StartupFailureKind | None = None
     journal_replay: ReplayRunSlot = field(default_factory=ReplayRunSlot)
+    # The project of a standalone `--workspace` run, created once at start-up;
+    # None without the flag. The components that need it were handed it (or
+    # what they need from it) by build_app().
+    project: ProjectContext | None = None
+    project_access: ProjectToolAccess | None = None
 
 
 def _fork_provenance_seed_line(source_end_timestamp: str) -> str:
@@ -1898,12 +1911,20 @@ def build_app(
     capture_input: CaptureInput | None = None,
     run_mode: RunMode = RunMode.NORMAL,
     paths: RuntimePaths | None = None,
+    project: ProjectContext | None = None,
 ) -> App:
     """Constructs every module. Does not subscribe anything to the bus -
     see wire(). Hardware-touching modules (audio_input, tts_output,
     capture_input) are injectable so tests can substitute fakes. In MCP mode
     AudioInput is still built but stays inert: only run() would open a
-    stream, and it never starts the microphone loop in that mode."""
+    stream, and it never starts the microphone loop in that mode.
+
+    project is the project of a standalone `--workspace` run. Each component
+    that needs it is handed it here; without it nothing changes."""
+    if project is not None and run_mode is not RunMode.NORMAL:
+        raise ValueError(
+            f"a project belongs to the standalone run, not to {run_mode.value} mode"
+        )
     bus = bus or EventBus()
     paths = paths or runtime_paths(settings)
     solo_session_state = SoloSessionState(bus)
@@ -1932,6 +1953,11 @@ def build_app(
         playback_lock=playback_lock,
         bus=bus,
         mute_state=tts_mute_state,
+        spoken_text_rule=(
+            ProjectPronunciation(project).rule_for_reply
+            if project is not None
+            else None
+        ),
     )
     replay_player = ReplayPlayer(
         settings.tts,
@@ -2139,6 +2165,12 @@ def build_app(
         enabled=settings.journal.enabled,
         bus=bus,
         logger=logger,
+        process_project_id=project.id if project is not None else None,
+    )
+    project_access = (
+        ProjectToolAccess(project, paths.project_grants_file)
+        if project is not None
+        else None
     )
     # Always constructed, never conditionally omitted - see the App
     # dataclass's mcp_host field comment for why this is still safe under
@@ -2152,6 +2184,7 @@ def build_app(
             HISTORY_TOOL_PROVIDER_NAME: history_tool_provider,
         },
         ui_language=settings.ui.language,
+        tool_access=project_access,
     )
     dialog_backend = ToolAwareDialog(
         backend,
@@ -2160,6 +2193,7 @@ def build_app(
         mcp_host.dispatcher,
         build_tool_presentation(settings.mcp.presentation_strategy),
         settings.mcp.max_tool_calls_per_turn,
+        tool_access=project_access,
     )
     orchestrator = Orchestrator(
         dialog_backend,
@@ -2241,6 +2275,8 @@ def build_app(
         voice_guide=voice_guide,
         ui_config_path=paths.ui_config_file,
         paths=paths,
+        project=project,
+        project_access=project_access,
     )
 
 
@@ -3210,6 +3246,7 @@ async def run(
     run_mode: RunMode = RunMode.NORMAL,
     prepare_mcp_server: McpServerPreparer = prepare_mcp_mode_server,
     prepare_personal_proxy: ProxyPreparer = prepare_personal_proxy_runtime,
+    project: ProjectContext | None = None,
 ) -> None:
     # The invariant lives here, not only in parse_args(): run() is an entry
     # point of its own, and once a later slice keys transcript recording off
@@ -3256,7 +3293,8 @@ async def run(
     announce_debug_mode(debug, transcript_path)
     ensure_generated(paths.sound_cues)
 
-    app = _app_for_run_mode(settings, app, run_mode, paths)
+    app = _app_for_run_mode(settings, app, run_mode, paths, project)
+    await report_project_startup(app)
     await _start_history_projection_lifecycle(app)
     if debug:
         await _announce_debug_mode_to_panel(app, settings.ui.language)
@@ -3345,14 +3383,22 @@ def _paths_for_run(settings: Settings, app: App | None) -> RuntimePaths:
 
 
 def _app_for_run_mode(
-    settings: Settings, app: App | None, run_mode: RunMode, paths: RuntimePaths
+    settings: Settings,
+    app: App | None,
+    run_mode: RunMode,
+    paths: RuntimePaths,
+    project: ProjectContext | None = None,
 ) -> App:
     if app is None:
-        return build_app(settings, run_mode=run_mode, paths=paths)
+        return build_app(
+            settings, run_mode=run_mode, paths=paths, **project_options(project)
+        )
     if app.run_mode is not run_mode:
         raise ValueError(
             f"app was built for run mode {app.run_mode.value}, not {run_mode.value}"
         )
+    if project is not None and app.project != project:
+        raise ValueError("app was built for another project than the one given")
     return app
 
 
@@ -3448,9 +3494,10 @@ def run_with_status_console(
     debug: bool = False,
     run_mode: RunMode = RunMode.NORMAL,
     desktop_control: DesktopControl | None = None,
+    project: ProjectContext | None = None,
 ) -> None:
     settings = settings or load_settings()
-    app = build_app(settings, run_mode=run_mode)
+    app = build_app(settings, run_mode=run_mode, **project_options(project))
     if app.journal_history_service is None:
         raise RuntimeError("live Status Console requires journal read services")
     live_console = create_live_status_console(
@@ -3611,7 +3658,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "cannot be combined with --mcp-mode"
         ),
     )
+    parser.add_argument(
+        "--workspace",
+        metavar="DIR",
+        help=(
+            "run standalone inside the Jarvis project in DIR (a directory with "
+            ".jarvis.local/project.toml) for the whole run; cannot be combined "
+            "with --mcp-mode or --personal-proxy"
+        ),
+    )
     args = parser.parse_args(argv)
+    if args.workspace is not None and args.mcp_mode:
+        parser.error(
+            "--workspace and --mcp-mode cannot be combined: MCP mode binds a "
+            "project for each request"
+        )
+    if args.workspace is not None and args.personal_proxy:
+        parser.error(
+            "--workspace and --personal-proxy cannot be combined: the proxy "
+            "does not route by project"
+        )
     if args.personal_proxy and args.mcp_mode:
         parser.error("--personal-proxy and --mcp-mode cannot be combined")
     if args.personal_proxy and not args.status_console:
@@ -3641,6 +3707,7 @@ def main(
     # and manual scripts that call run()/build_app() are never blocked.
     args = parse_args(argv)
     run_mode = _run_mode_of(args)
+    launch_options = workspace_launch_options(args)
     launch_settings = (
         _validated_personal_proxy_settings() if args.personal_proxy else {}
     )
@@ -3664,9 +3731,10 @@ def main(
                 debug=args.debug,
                 run_mode=run_mode,
                 **launch_settings,
+                **launch_options,
             )
         else:
-            _run_headless(run_mode)
+            _run_headless(run_mode, **launch_options)
     finally:
         guard.release()
 
@@ -3698,9 +3766,9 @@ def _validated_personal_proxy_settings() -> dict[str, Settings]:
     return {"settings": settings}
 
 
-def _run_headless(run_mode: RunMode) -> None:
+def _run_headless(run_mode: RunMode, **launch_options: ProjectContext) -> None:
     try:
-        asyncio.run(run(run_mode=run_mode))
+        asyncio.run(run(run_mode=run_mode, **launch_options))
     except MCP_MODE_STARTUP_ERRORS as error:
         print(error, file=sys.stderr)
         raise SystemExit(MCP_MODE_STARTUP_FAILED_EXIT_CODE) from error

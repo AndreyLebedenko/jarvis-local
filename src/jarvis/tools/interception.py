@@ -47,6 +47,7 @@ from jarvis.tools.registry import (
     UnsupportedToolArguments,
 )
 from jarvis.tools.results import ToolArguments, ToolCallResult
+from jarvis.tools.tool_access import ToolAccess
 from jarvis.tools.turn_taint import TurnTaint
 from jarvis.ui.contract import EventLevel
 from jarvis.ui.text import DEFAULT_UI_LANGUAGE, ui_text
@@ -135,10 +136,12 @@ class ToolDispatcher:
         exit_dispatch: Callable[[str], None],
         on_transport_error: Callable[[str, Exception], Awaitable[None]] | None = None,
         ui_language: str = DEFAULT_UI_LANGUAGE,
+        tool_access: ToolAccess | None = None,
     ) -> None:
         """get_client is a callable, not a captured snapshot: McpHost's
         connected-clients set can change between dispatches (reconnect,
-        toggle), and this must always see the live value."""
+        toggle), and this must always see the live value. tool_access, when
+        given, must also permit a tool for it to run (a project's grant)."""
         self._bus = bus
         self._registry = registry
         self._get_client = get_client
@@ -146,6 +149,7 @@ class ToolDispatcher:
         self._exit_dispatch = exit_dispatch
         self._on_transport_error = on_transport_error
         self._ui_language = ui_language
+        self._tool_access = tool_access
 
     async def dispatch(
         self,
@@ -210,18 +214,9 @@ class ToolDispatcher:
                     "mcp_call_rejected_unknown_tool",
                 )
             )
-        if not tool.enabled:
-            return await self._complete_outcome(
-                self._reject(
-                    correlation_id,
-                    tool_name,
-                    tool.provider,
-                    arguments,
-                    f"Tool disabled: {tool_name!r}",
-                    "mcp_call_rejected_tool_disabled",
-                    data_boundary=tool.data_boundary,
-                )
-            )
+        refusal = self._refusal_of_unusable_tool(correlation_id, tool, arguments)
+        if refusal is not None:
+            return await self._complete_outcome(refusal)
         client = self._get_client(tool.provider)
         if client is None:
             return await self._complete_outcome(
@@ -410,6 +405,32 @@ class ToolDispatcher:
                 },
             )
         )
+
+    def _refusal_of_unusable_tool(
+        self, correlation_id: str, tool: RegisteredTool, arguments: ToolArguments
+    ) -> Awaitable[ToolDispatchResult] | None:
+        """A tool must be switched on, and inside a project also granted."""
+        if not tool.enabled:
+            return self._reject(
+                correlation_id,
+                tool.name,
+                tool.provider,
+                arguments,
+                f"Tool disabled: {tool.name!r}",
+                "mcp_call_rejected_tool_disabled",
+                data_boundary=tool.data_boundary,
+            )
+        if self._tool_access is not None and not self._tool_access.permits(tool):
+            return self._reject(
+                correlation_id,
+                tool.name,
+                tool.provider,
+                arguments,
+                f"Tool not granted for this project: {tool.name!r}",
+                "mcp_call_rejected_tool_not_granted",
+                data_boundary=tool.data_boundary,
+            )
+        return None
 
     async def _complete_outcome(
         self, outcome: Awaitable[ToolDispatchResult]

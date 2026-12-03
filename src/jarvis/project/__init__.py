@@ -3,8 +3,9 @@
 Pure logic (identity, the requested scope, the grant store and the checks
 against it) with no runtime wiring of its own: the MCP mode resolves a project
 per request (jarvis.mcp_mode.project_binding) and the voice guide reads its
-pronunciation file. Stdlib only apart from app_home() from jarvis.core.config
-and the stress-mark rule of jarvis.audio.speech_emphasis.
+pronunciation file; a standalone `--workspace` run holds one project context
+for the process (jarvis.app_project). Stdlib only apart from app_home() from
+jarvis.core.config and the stress-mark rule of jarvis.audio.speech_emphasis.
 """
 
 from jarvis.project.context import ProjectContext

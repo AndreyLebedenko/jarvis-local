@@ -58,6 +58,7 @@ from jarvis.tools.mcp_client import McpClient, StdioMcpClient
 from jarvis.tools.provider_adapter import adapt_provider_tools
 from jarvis.tools.registry import ToolRegistry
 from jarvis.tools.results import ToolArguments, ToolCallResult
+from jarvis.tools.tool_access import ToolAccess
 from jarvis.ui.contract import EventLevel
 from jarvis.ui.text import DEFAULT_UI_LANGUAGE, ui_text
 
@@ -119,6 +120,7 @@ class McpHost:
         builtin_clients: dict[str, BuiltinClient] | None = None,
         client_factory: ClientFactory = _default_client_factory,
         ui_language: str = DEFAULT_UI_LANGUAGE,
+        tool_access: ToolAccess | None = None,
     ) -> None:
         self._bus = bus
         self._settings = settings
@@ -142,6 +144,7 @@ class McpHost:
             self._exit_dispatch,
             on_transport_error=self._on_transport_error,
             ui_language=ui_language,
+            tool_access=tool_access,
         )
 
     @property

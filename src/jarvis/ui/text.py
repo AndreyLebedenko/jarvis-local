@@ -221,6 +221,9 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "mcp_tool_call_cancelled": "Tool {tool} ({provider}) call was cancelled",
         "mcp_call_rejected_unknown_tool": "Tool call rejected: unknown tool {tool}",
         "mcp_call_rejected_tool_disabled": "Tool call rejected: {tool} is disabled",
+        "mcp_call_rejected_tool_not_granted": (
+            "Tool call rejected: {tool} is not approved for this project"
+        ),
         "mcp_call_rejected_arguments": (
             "Tool call rejected: {tool} received unsupported arguments"
         ),
@@ -392,6 +395,9 @@ _MESSAGES: dict[str, dict[str, str]] = {
             "Вызов отклонён: неизвестный инструмент «{tool}»"
         ),
         "mcp_call_rejected_tool_disabled": "Вызов отклонён: «{tool}» отключён",
+        "mcp_call_rejected_tool_not_granted": (
+            "Вызов отклонён: «{tool}» не разрешён для этого проекта"
+        ),
         "mcp_call_rejected_arguments": (
             "Вызов отклонён: «{tool}» получил неподдерживаемые аргументы"
         ),

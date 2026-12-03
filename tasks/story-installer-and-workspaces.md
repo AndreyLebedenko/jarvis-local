@@ -270,6 +270,12 @@ needs the gate).
     filter MCP tools only; an unapproved project starts without project
     access and a start-up warning; the pronunciation dictionary applies to
     standalone spoken replies; CLI flag only.
+    Implemented 2026-12-03 (review and the human handoff pending): the flag,
+    one `ProjectContext` handed to the recorder, tool access and speech,
+    session labels for every session the process starts, MCP tool grants
+    enforced per turn (the grant matches the registry name), start-up lines,
+    and the dictionary applied to spoken replies; recorded in `PROJECT.md`
+    ("Architecture: standalone workspace").
     Card: `tasks/task-installer-13-standalone-workspace.md`.
 14. **Project voice defaults.** Per-project language, verbosity, and default
     `speak` guidance (decision 9); decide open question 2 (config layering)

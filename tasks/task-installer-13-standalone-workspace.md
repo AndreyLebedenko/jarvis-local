@@ -1,6 +1,8 @@
 # Task: Installer 13 - standalone project selection (`--workspace`)
 
-**Status:** Approved (owner decisions 1-4, 2026-12-03). Not started.
+**Status:** Approved (owner decisions 1-4, 2026-12-03). Implemented
+2026-12-03; awaiting review and the human-run handoff
+(`manual/installer-13-standalone-workspace-handoff.md`).
 **Story:** `story-installer-and-workspaces.md`, task 13 (key decision
 "Explicit selection"; decisions 2, 4, 11).
 **Predecessors:** `tasks/done/task-installer-4-grant-store.md` (grants,

@@ -1,9 +1,10 @@
 """Whether a project's request is approved right now. Deny by default: only
 APPROVED allows anything.
 
-Tool rule for the consumers that come later: inside a project a tool is usable
+Tool rule: inside a project a tool is usable
 only if it is globally enabled in the Control Center AND granted here; a grant
-never turns on a tool that is off. Nothing enforces this at runtime yet.
+never turns on a tool that is off. The standalone `--workspace` run enforces it
+for MCP tools (jarvis.tools.project_access).
 """
 
 from dataclasses import dataclass, field

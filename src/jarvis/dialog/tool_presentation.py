@@ -18,6 +18,7 @@ from jarvis.dialog.thinking_mode import ReasoningLevel
 from jarvis.tools.interception import ToolDispatchResult
 from jarvis.tools.json_types import JSONObject
 from jarvis.tools.registry import RegisteredTool, ToolRegistry
+from jarvis.tools.tool_access import ToolAccess
 from jarvis.tools.turn_taint import TurnTaint
 
 logger = logging.getLogger(__name__)
@@ -211,6 +212,7 @@ class ToolAwareDialog:
         dispatcher: ToolCallDispatcher,
         presentation: ToolPresentation,
         max_tool_calls_per_turn: int,
+        tool_access: ToolAccess | None = None,
     ) -> None:
         self._backend = backend
         self._bus = bus
@@ -218,6 +220,7 @@ class ToolAwareDialog:
         self._dispatcher = dispatcher
         self._presentation = presentation
         self._max_tool_calls = max_tool_calls_per_turn
+        self._tool_access = tool_access
 
     def iter_chat(
         self,
@@ -245,7 +248,7 @@ class ToolAwareDialog:
         *,
         options: GenerationOptions,
     ) -> ResponseComplete:
-        tools = tuple(tool for tool in self._registry.all() if tool.enabled)
+        tools = await self._tools_for_turn()
         if not tools:
             return await self._backend.chat(
                 messages, images_b64, reasoning_level, options=options
@@ -314,6 +317,18 @@ class ToolAwareDialog:
                     }
                 )
                 force_text = True
+
+    async def _tools_for_turn(self) -> tuple[RegisteredTool, ...]:
+        """Every enabled tool the run's access allows; the access reads what
+        it depends on once, here, so the dispatcher judges the same state."""
+        if self._tool_access is not None:
+            await self._tool_access.begin_turn()
+        return tuple(
+            tool
+            for tool in self._registry.all()
+            if tool.enabled
+            and (self._tool_access is None or self._tool_access.permits(tool))
+        )
 
     async def _dispatch_calls(
         self,
