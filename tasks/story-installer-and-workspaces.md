@@ -245,6 +245,13 @@ needs the gate).
    Card: `tasks/done/task-installer-7-untrusted-text-gate.md`.
 8. **Project notes.** Store, edit, archive with provenance, freshness anchors.
 9. **Project file index.** Read-only indexing and search over granted paths.
+   Owner decisions 2026-12-03: runs after task 13 (standalone needs the
+   project context); lexical FTS5 with pymorphy3 morphology, as the journal,
+   no embeddings (semantic may be added later without changing the index
+   shape); two model tools, search (paths and snippets) and read one granted
+   file (size-limited), both `taints_turn`; the index is refreshed at search
+   time by comparing mtime and size of granted files (changed files
+   re-indexed, removed ones dropped), no background process.
 10. **Project voice.** Pronunciation dictionary into TTS, voice defaults.
     Owner decisions 2026-11-29: this task is the pronunciation dictionary only
     (live voice-guide speech, `+` stress marks, no grant needed, not applied on
@@ -259,6 +266,11 @@ needs the gate).
     context for the whole process, fail on a missing project (key decision
     "Explicit selection"). Moved out of task 6 on 2026-11-29; scheduled with
     the standalone tasks 4, 7-9.
+    Owner decisions 2026-12-03: runs before task 9; project tool grants
+    filter MCP tools only; an unapproved project starts without project
+    access and a start-up warning; the pronunciation dictionary applies to
+    standalone spoken replies; CLI flag only.
+    Card: `tasks/task-installer-13-standalone-workspace.md`.
 14. **Project voice defaults.** Per-project language, verbosity, and default
     `speak` guidance (decision 9); decide open question 2 (config layering)
     with it. Moved out of task 10 on 2026-11-29.
