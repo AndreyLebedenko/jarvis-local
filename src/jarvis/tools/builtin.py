@@ -513,6 +513,7 @@ def _builtin_tools(
             provider=BUILTIN_TOOL_PROVIDER_NAME,
             provider_kind="builtin",
             data_boundary=DataBoundary.LOCAL,
+            gated_when_tainted=True,
         ),
     ]
     if include_session_files:

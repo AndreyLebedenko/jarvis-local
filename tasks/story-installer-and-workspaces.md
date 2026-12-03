@@ -131,7 +131,7 @@ Revised 2026-11-29 (owner):
    marked possibly stale instead of being served as current.
 8. **Untrusted text gates side effects.** Once a turn has read untrusted text
    (project file content, MCP results), `remember` and MCP egress in that turn
-   require confirmation or are blocked (open question 6 picks which), and the
+   are blocked (open question 6, resolved: block), and the
    attempt is shown prominently in the journal and the log. Logging alone was
    rejected: a memory write can be rolled back from `.bak`, egress cannot. The
    existing per-tool switches in the Control Center (`PROJECT.md`, v1.6.1) stay
@@ -238,7 +238,11 @@ needs the gate).
    Owner decisions 2026-11-29: block (no confirmation), for the rest of the
    turn; sources are MCP results and project file content; egress is MCP
    tools with a `lan`, `internet` or `unknown` boundary.
-   Card: `tasks/task-installer-7-untrusted-text-gate.md`.
+   Completed 2026-12-03: turn-scoped `TurnTaint`, one
+   admission rule in the dispatcher, `gate` journal events; recorded in
+   `PROJECT.md` ("Architecture: untrusted-text gate"); the mode-3 derivative
+   pass carries no tools.
+   Card: `tasks/done/task-installer-7-untrusted-text-gate.md`.
 8. **Project notes.** Store, edit, archive with provenance, freshness anchors.
 9. **Project file index.** Read-only indexing and search over granted paths.
 10. **Project voice.** Pronunciation dictionary into TTS, voice defaults.

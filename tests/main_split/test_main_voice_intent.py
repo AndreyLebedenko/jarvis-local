@@ -121,6 +121,7 @@ def _voice_intent_orchestrator(
         generation_settings=generation,
         bus=bus,
         journal_recorder=journal_recorder,
+        toolless_backend=forwarding,
     )
     orchestrator._system_prompt = "base prompt"
     return orchestrator, voice_backend, forwarding, sound_cues, state
@@ -153,6 +154,7 @@ async def test_voice_turn_with_directive_runs_a_probe_pass_over_the_audio():
         _FakeSoundCues(),
         response_mode=ResponseModeState(bus=EventBus()),
         generation_settings=generation,
+        toolless_backend=forwarding,
     )
     orchestrator._system_prompt = "base prompt"
 
@@ -179,12 +181,14 @@ async def test_probe_uses_the_voice_intent_profiles_options_and_reasoning():
     generation.profiles["voice_intent"] = replace(
         generation.profiles["voice_intent"], reasoning="low"
     )
+    forwarding = _ForwardingBackend(backend)
     orchestrator = Orchestrator(
-        _ForwardingBackend(backend),
+        forwarding,
         ConversationHistory(),
         _FakeSoundCues(),
         response_mode=ResponseModeState(bus=EventBus()),
         generation_settings=generation,
+        toolless_backend=forwarding,
     )
 
     await orchestrator.on_utterance(
@@ -216,6 +220,7 @@ async def test_recognized_marker_switches_mode_with_voice_source_and_skips_the_t
         generation_settings=generation,
         bus=bus,
         journal_recorder=journal_recorder,
+        toolless_backend=forwarding,
     )
     orchestrator._system_prompt = "base prompt"
 
@@ -245,6 +250,7 @@ async def test_suppressed_command_history_keeps_the_mode_switch_note():
         _FakeSoundCues(),
         response_mode=ResponseModeState(bus=EventBus()),
         generation_settings=generation,
+        toolless_backend=forwarding,
     )
     orchestrator._system_prompt = "base prompt"
 
@@ -269,6 +275,7 @@ async def test_probe_failure_fails_safe_to_a_normal_request():
         _FakeSoundCues(),
         response_mode=state,
         generation_settings=generation,
+        toolless_backend=forwarding,
     )
     orchestrator._system_prompt = "base prompt"
 
@@ -296,6 +303,7 @@ async def test_non_marker_probe_reply_passes_through_as_a_normal_request():
         _FakeSoundCues(),
         response_mode=state,
         generation_settings=generation,
+        toolless_backend=forwarding,
     )
     orchestrator._system_prompt = "base prompt"
 
@@ -322,6 +330,7 @@ async def test_near_miss_marker_reply_passes_through_as_a_normal_request():
         _FakeSoundCues(),
         response_mode=state,
         generation_settings=generation,
+        toolless_backend=forwarding,
     )
     orchestrator._system_prompt = "base prompt"
 
@@ -355,6 +364,7 @@ async def test_interrupt_during_the_probe_prevents_a_late_mode_switch():
         response_mode=state,
         generation_settings=generation,
         bus=bus,
+        toolless_backend=forwarding,
     )
     orchestrator._system_prompt = "base prompt"
 

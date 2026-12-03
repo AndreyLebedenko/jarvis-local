@@ -461,6 +461,7 @@ async def test_annotation_reachable_via_automatic_retrieval_after_consolidation(
         _FakeSoundCues(),
         bus=bus,
         history_retrieval_service=journal.service(),
+        toolless_backend=backend,
     )
 
     result = await orchestrator.submit_text_input(ANNOTATION_QUERY)

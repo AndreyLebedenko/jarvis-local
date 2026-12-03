@@ -24,6 +24,24 @@ class RegisteredTool:
     upstream_name: str | None = None
     allowed_arguments: tuple[str, ...] | None = None
     fixed_arguments: JSONObject = field(default_factory=dict)
+    taints_turn: bool | None = None
+    gated_when_tainted: bool | None = None
+
+    def __post_init__(self) -> None:
+        """Untrusted-text gate declarations, fixed at registration (never by
+        the model). Left unset, an MCP tool taints the turn and is gated
+        unless its boundary is local; a builtin does neither - it declares
+        `taints_turn` or `gated_when_tainted` itself. After construction both
+        are plain bools."""
+        is_builtin = self.provider_kind == "builtin"
+        if self.taints_turn is None:
+            object.__setattr__(self, "taints_turn", not is_builtin)
+        if self.gated_when_tainted is None:
+            object.__setattr__(
+                self,
+                "gated_when_tainted",
+                not is_builtin and self.data_boundary is not DataBoundary.LOCAL,
+            )
 
     def prepare_call(self, arguments: JSONObject) -> tuple[str, JSONObject]:
         if self.allowed_arguments is not None:

@@ -120,7 +120,7 @@ class _ScriptedTransport:
 
 
 class _OkDispatcher:
-    async def dispatch(self, tool_name, arguments) -> ToolDispatchResult:
+    async def dispatch(self, tool_name, arguments, turn_taint) -> ToolDispatchResult:
         return ToolDispatchResult(ok=True, correlation_id="1", content={"sunny": True})
 
 
@@ -179,6 +179,7 @@ async def test_a_tool_loop_turn_is_truncated_by_its_final_requests_done_reason()
         _FakeSoundCues(),
         bus=bus,
         journal_recorder=journal_recorder,
+        toolless_backend=dialog,
     )
     bus.subscribe(ResponseToken, orchestrator.on_response_token)
     bus.subscribe(ResponseComplete, orchestrator.on_response_complete)

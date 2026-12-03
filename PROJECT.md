@@ -4485,7 +4485,7 @@ may read and the tools it may use; the owner approves the request on the
 command line; the approval lives in the app home. A cloned repository cannot
 grant itself access by shipping its own `project.toml` (the `direnv allow`
 model). This task is pure logic and a CLI: nothing in `app.py`, the MCP mode or
-the tools calls the store or the checks yet (tasks 7, 9 and 13 will).
+the tools calls the store or the checks yet (tasks 9 and 13 will).
 
 - **Request.** Optional `[scope]` table of `.jarvis.local/project.toml`, both
   keys optional, strict (unknown keys refused):
@@ -4868,6 +4868,80 @@ binding" for the binding).
   non-`ru`, Piper, unit buffers), `tests/test_voice_guide.py` (seam, journal,
   invalid file, edit, thread). Human handoff:
   `manual/installer-10-project-pronunciation-handoff.md`.
+
+## Architecture: untrusted-text gate (2026-11-30)
+
+Story `tasks/story-installer-and-workspaces.md`, task 7, decision 8
+(`tasks/done/task-installer-7-untrusted-text-gate.md`). Resolves story open
+question 6. Text Jarvis did not write can carry instructions. Once a turn has
+fed such text to the model, the rest of that turn may not write memory and may
+not call a tool that can reach beyond the machine: a memory write can be
+rolled back from `.bak`, data sent out cannot. Standalone mode only; the MCP
+mode has no tool loop and is unchanged.
+
+- **Declarations (at registration, never by the model).** `RegisteredTool`
+  (`src/jarvis/tools/registry.py`) has two flags. `taints_turn`: the tool's
+  result is untrusted text. `gated_when_tainted`: the tool is refused in a
+  tainted turn. Left unset, an MCP tool has `taints_turn = true` and
+  `gated_when_tainted = true` unless its `data_boundary` is `local`; a
+  builtin tool has both `false`. Only `remember` declares
+  `gated_when_tainted = true` (`src/jarvis/tools/builtin.py`); no builtin
+  declares `taints_turn` yet. The hook is for the file-reading tool of story
+  task 9. The history tools (`search_history`, `read_history`) are not a
+  source: journal history, external canvases and personal-proxy text are
+  excluded (decision 3).
+- **Lifetime.** `TurnTaint` (`src/jarvis/tools/turn_taint.py`) is created by
+  the tool loop (`ToolAwareDialog.chat`) when a turn starts and passed to every
+  `ToolDispatcher.dispatch` of that turn. It records the first tool that
+  tainted the turn; the turn stays tainted until it ends, and the next turn
+  gets a fresh object. Nothing at module or process level holds it. A dispatch
+  made without a turn (no tool loop) gets a fresh taint of its own: never
+  gated, never tainting anything else. One `chat()` call is one turn for this
+  purpose. The mode-3 spoken-derivative pass carries no tools: the
+  Orchestrator sends it straight to the transport (`toolless_backend`), never
+  through the tool loop, so a user turn has exactly one tool-bearing `chat()`
+  and its taint covers the whole turn. Under `presentation_strategy = "prompt"` the derivative
+  pass therefore no longer carries the JSON tool contract and streams plain
+  text (before, a non-JSON derivative reply could fall back to the
+  forced-answer line).
+- **When a call taints.** A call of a `taints_turn` tool marks the turn once it
+  has been sent to its provider, before the result comes back, and whatever
+  comes back (a result, an error result, or the text of an exception) is
+  untrusted. A call rejected before reaching the provider (unknown or disabled
+  tool, provider unavailable, bad arguments, or the gate itself) taints
+  nothing.
+- **Rule.** In `ToolDispatcher.dispatch`, after the existing checks and before
+  `ToolCallStarted`: a tainted turn plus a `gated_when_tainted` tool is
+  refused with the typed reason `tool_call_rejected_untrusted_turn`. The model
+  gets one sentence naming the blocked tool and the tainting tool and saying
+  the owner can ask again in a new turn. Nothing is sent to the provider and
+  nothing is written. As with every failed call, the tool loop then stops the
+  rest of the round and asks for a text answer. The Control Center per-tool
+  switches are unchanged; the gate never enables anything and has no switch.
+- **Markers, one set per refusal.** One WARNING log line (blocked tool,
+  tainting tool, the `summarize_outbound` of the arguments cut at 200
+  characters, never the result text). One `UntrustedTurnRefusal` bus event
+  (`src/jarvis/tools/interception.py`: correlation id and the two tool names,
+  no arguments), which `wire()` turns into a journal event of the current
+  session: role `system`, source `gate`, metadata `blocked_tool` and
+  `tainting_tool`, text a one-sentence English note
+  (`src/jarvis/journal/gate_refusal.py`,
+  `JournalRecorder.record_gate_refusal`). The Journal renders it as a system
+  line, localized from the metadata (`journal_source_gate`,
+  `journal_gate_refusal` in `strings.js`). A fork does not seed from it. One
+  localized `SystemEvent` for the Status Console (`ui_text` key
+  `tool_call_rejected_untrusted_turn`, en and ru).
+- **Not here.** No confirmation flow or voice confirmation (block only), no
+  project tool grants (`may_use_tool` waits for story task 13), no file reader
+  (story task 9).
+- **Verification.** Pure tests: `tests/test_untrusted_text_gate.py`
+  (declarations, admission rule, taint sources and lifetime, markers, journal,
+  fork seed), `tests/test_tool_presentation.py` (one taint per turn, the
+  refusal read by the model, the next turn clean),
+  `tests/main_split/test_main_derivative_pass_has_no_tools.py` (the derivative
+  pass never enters the tool loop),
+  `tests/main_split/test_main_untrusted_text_gate_journal.py` (the `wire()`
+  subscription), `tests/test_journal_view_ui.py` (Journal rendering).
 
 ## Architecture: deployment (2026-11-24)
 

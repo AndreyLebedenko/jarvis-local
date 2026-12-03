@@ -41,14 +41,20 @@ from jarvis.core.config import DataBoundary, widest_data_boundary
 from jarvis.core.system_log import publish_system_event
 from jarvis.tools.json_types import JSONObject
 from jarvis.tools.mcp_client import McpTransportError
-from jarvis.tools.registry import ToolRegistry, UnsupportedToolArguments
+from jarvis.tools.registry import (
+    RegisteredTool,
+    ToolRegistry,
+    UnsupportedToolArguments,
+)
 from jarvis.tools.results import ToolArguments, ToolCallResult
+from jarvis.tools.turn_taint import TurnTaint
 from jarvis.ui.contract import EventLevel
 from jarvis.ui.text import DEFAULT_UI_LANGUAGE, ui_text
 
 logger = logging.getLogger(__name__)
 
 SOURCE = "MCP"
+_LOGGED_SUMMARY_LIMIT = 200
 
 
 class _CallableClient(Protocol):
@@ -81,6 +87,17 @@ class ToolCallFinished:
 
 
 @dataclass(frozen=True)
+class UntrustedTurnRefusal:
+    """A call refused because the turn had already read untrusted text. The
+    typed record the journal marker is built from; it names both tools and
+    carries no arguments."""
+
+    correlation_id: str
+    blocked_tool: str
+    tainting_tool: str
+
+
+@dataclass(frozen=True)
 class ToolDispatchResult:
     ok: bool
     correlation_id: str
@@ -100,6 +117,12 @@ def summarize_outbound(provider: str, tool_name: str, arguments: ToolArguments) 
         f"{key}={value!r}" for key, value in sorted(arguments.items())
     )
     return f"{provider}.{tool_name}({args_text})"
+
+
+def _bounded_for_log(summary: str) -> str:
+    if len(summary) <= _LOGGED_SUMMARY_LIMIT:
+        return summary
+    return summary[:_LOGGED_SUMMARY_LIMIT] + "..."
 
 
 class ToolDispatcher:
@@ -125,9 +148,17 @@ class ToolDispatcher:
         self._ui_language = ui_language
 
     async def dispatch(
-        self, tool_name: str, arguments: ToolArguments
+        self,
+        tool_name: str,
+        arguments: ToolArguments,
+        turn_taint: TurnTaint | None = None,
     ) -> ToolDispatchResult:
+        """turn_taint is the calling turn's untrusted-text state. A call made
+        without one (no turn context) gets a fresh taint of its own, so it is
+        never gated and never taints anything beyond itself."""
         correlation_id = uuid.uuid4().hex
+        if turn_taint is None:
+            turn_taint = TurnTaint()
 
         tool = self._registry.get(tool_name)
         if tool is None:
@@ -154,12 +185,18 @@ class ToolDispatcher:
                 )
             )
         try:
-            return await self._dispatch_admitted(correlation_id, tool_name, arguments)
+            return await self._dispatch_admitted(
+                correlation_id, tool_name, arguments, turn_taint
+            )
         finally:
             self._exit_dispatch(tool.provider)
 
     async def _dispatch_admitted(
-        self, correlation_id: str, tool_name: str, arguments: ToolArguments
+        self,
+        correlation_id: str,
+        tool_name: str,
+        arguments: ToolArguments,
+        turn_taint: TurnTaint,
     ) -> ToolDispatchResult:
         tool = self._registry.get(tool_name)
         if tool is None:
@@ -214,6 +251,14 @@ class ToolDispatcher:
                 )
             )
 
+        tainting_tool = turn_taint.blocked_by(tool)
+        if tainting_tool is not None:
+            return await self._complete_outcome(
+                self._refuse_untrusted_turn(
+                    correlation_id, tool, arguments, tainting_tool
+                )
+            )
+
         summary = summarize_outbound(tool.provider, tool_name, outbound_arguments)
         started = time.perf_counter()
         await self._bus.publish(
@@ -228,6 +273,11 @@ class ToolDispatcher:
                 data_boundary=tool.data_boundary,
             ),
         )
+        # Marked before the call, not after it: an error or an exception
+        # message from the provider is untrusted text just as a result is,
+        # and a turn's calls run one at a time, so nothing can observe the
+        # gap.
+        turn_taint.note_call(tool)
         try:
             await publish_system_event(
                 self._bus,
@@ -381,6 +431,9 @@ class ToolDispatcher:
         reason: str,
         ui_key: str,
         data_boundary: DataBoundary = DataBoundary.UNKNOWN,
+        *,
+        log_message: str | None = None,
+        ui_args: dict[str, str] | None = None,
     ) -> ToolDispatchResult:
         summary = summarize_outbound(provider or "?", tool_name, arguments)
         await self._bus.publish(
@@ -401,13 +454,58 @@ class ToolDispatcher:
             logger,
             SOURCE,
             EventLevel.WARN,
-            log_message=f"Rejected tool call {tool_name!r}: {reason}",
+            log_message=log_message or f"Rejected tool call {tool_name!r}: {reason}",
             ui_message=ui_text(
-                ui_key, self._ui_language, tool=tool_name, provider=provider or "-"
+                ui_key,
+                self._ui_language,
+                tool=tool_name,
+                provider=provider or "-",
+                **(ui_args or {}),
             ),
             correlation_id=correlation_id,
         )
         return ToolDispatchResult(ok=False, correlation_id=correlation_id, error=reason)
+
+    async def _refuse_untrusted_turn(
+        self,
+        correlation_id: str,
+        tool: RegisteredTool,
+        arguments: ToolArguments,
+        tainting_tool: str,
+    ) -> ToolDispatchResult:
+        """Nothing is sent to the provider and nothing is written: the model
+        gets a readable error, the log and the journal get a marker."""
+        reason = (
+            f"Blocked in this turn: {tool.name!r} cannot run because this turn "
+            f"has already read untrusted text from {tainting_tool!r}; the owner "
+            "can ask again in a new turn."
+        )
+        summary = _bounded_for_log(
+            summarize_outbound(tool.provider, tool.name, arguments)
+        )
+        result = await self._reject(
+            correlation_id,
+            tool.name,
+            tool.provider,
+            arguments,
+            reason,
+            "tool_call_rejected_untrusted_turn",
+            data_boundary=tool.data_boundary,
+            log_message=(
+                f"Blocked tool call {tool.name!r} via {tool.provider!r}: this "
+                f"turn read untrusted text from {tainting_tool!r} ({summary})"
+            ),
+            ui_args={"source": tainting_tool},
+        )
+        await self._bus.publish(
+            UntrustedTurnRefusal,
+            UntrustedTurnRefusal(
+                correlation_id=correlation_id,
+                blocked_tool=tool.name,
+                tainting_tool=tainting_tool,
+            ),
+        )
+        return result
 
     async def _finish(
         self,

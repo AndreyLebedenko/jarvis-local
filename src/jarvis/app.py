@@ -278,6 +278,7 @@ from jarvis.tools.host import (
     McpModuleStatusChanged,
     ToolEnablementChanged,
 )
+from jarvis.tools.interception import UntrustedTurnRefusal
 from jarvis.tools.registry import ToolRegistry
 from jarvis.ui.contract import (
     DataLocality,
@@ -510,8 +511,13 @@ class Orchestrator:
         session_file_scope: Callable[[], SessionFileScope] | None = None,
         on_turn_start: Callable[[], object] | None = None,
         tts_language_mode: TtsLanguageMode = TtsLanguageMode.DYNAMIC,
+        *,
+        toolless_backend: OllamaBackend | ToolAwareDialog,
     ) -> None:
         self._backend = backend
+        # The spoken-derivative pass must never reach the tool loop: its input
+        # can echo untrusted text, and a taint covers one tool-bearing chat().
+        self._derivative_backend = toolless_backend
         # Called the instant a turn is accepted, before any speech: a live
         # turn takes the single playback channel, so an in-flight reply
         # replay must yield to it (story-v1.8.2 - replay never blocks a new
@@ -1482,8 +1488,13 @@ class Orchestrator:
                 # later turn's own state, if one has since started.
                 if interrupt_requested.is_set():
                     return None
+            backend = (
+                self._derivative_backend
+                if pass_kind is ModelRequestPassKind.DERIVATIVE
+                else self._backend
+            )
             own_chat_task = asyncio.create_task(
-                self._backend.chat(
+                backend.chat(
                     messages,
                     images_b64=media_b64,
                     reasoning_level=reasoning_level,
@@ -2179,6 +2190,7 @@ def build_app(
         session_file_repository=session_file_repository,
         session_file_scope=current_session_file_scope,
         on_turn_start=replay_player.cancel,
+        toolless_backend=backend,
     )
     voice_guide = (
         _build_voice_guide(
@@ -2931,6 +2943,7 @@ def wire(app: App) -> list[Subscription]:
 
     subscriptions: list[Subscription] = [
         *_user_input_subscriptions(app),
+        *_gate_journal_subscriptions(app),
         (ModelRequestStarted, app.tts_output.on_request_started),
         (ResponseToken, app.tts_output.on_token),
         (ResponseToken, app.orchestrator.on_response_token),
@@ -2945,6 +2958,20 @@ def wire(app: App) -> list[Subscription]:
     for event_type, handler in subscriptions:
         app.bus.subscribe(event_type, handler)
     return subscriptions
+
+
+def _gate_journal_subscriptions(app: App) -> list[Subscription]:
+    """Journals every tool call the untrusted-text gate refuses."""
+    recorder = app.journal_recorder
+    if recorder is None:
+        return []
+
+    async def on_untrusted_turn_refusal(event: UntrustedTurnRefusal) -> None:
+        await recorder.record_gate_refusal(
+            blocked_tool=event.blocked_tool, tainting_tool=event.tainting_tool
+        )
+
+    return [(UntrustedTurnRefusal, on_untrusted_turn_refusal)]
 
 
 def _user_input_subscriptions(app: App) -> list[Subscription]:
