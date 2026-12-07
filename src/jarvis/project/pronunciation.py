@@ -1,6 +1,8 @@
 import re
 from collections.abc import Mapping
 
+from jarvis.core.spoken_text import SpokenPiece, spoken_text
+
 
 class PronunciationError(Exception):
     """A project's pronunciation file cannot be used; the message names the
@@ -25,19 +27,23 @@ class PronunciationDictionary:
         return len(self._spoken_by_folded_term)
 
     def apply(self, text: str) -> str:
+        return spoken_text(self.pieces(text))
+
+    def pieces(self, text: str) -> list[SpokenPiece]:
         """One pass over text: the longest term at each position wins and a
-        replacement is never matched again."""
+        replacement is never matched again. The pieces in order spell the
+        whole result; those that are replacements are marked."""
         if self._pattern is None:
-            return text
+            return [SpokenPiece(text)]
         folded, origin = _fold_with_origin(text)
-        pieces: list[str] = []
+        pieces: list[SpokenPiece] = []
         cursor = 0
         for match in self._pattern.finditer(folded):
-            pieces.append(text[cursor : origin[match.start()]])
-            pieces.append(self._spoken_by_folded_term[match.group()])
+            pieces.append(SpokenPiece(text[cursor : origin[match.start()]]))
+            pieces.append(SpokenPiece(self._spoken_by_folded_term[match.group()], True))
             cursor = origin[match.end() - 1] + 1
-        pieces.append(text[cursor:])
-        return "".join(pieces)
+        pieces.append(SpokenPiece(text[cursor:]))
+        return [piece for piece in pieces if piece.text]
 
 
 def _whole_word_pattern(spoken_by_folded_term: Mapping[str, str]) -> re.Pattern | None:

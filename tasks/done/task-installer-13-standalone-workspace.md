@@ -1,8 +1,12 @@
 # Task: Installer 13 - standalone project selection (`--workspace`)
 
-**Status:** Approved (owner decisions 1-4, 2026-12-03). Implemented
-2026-12-03; awaiting review and the human-run handoff
-(`manual/installer-13-standalone-workspace-handoff.md`).
+**Status:** Completed. Approved (owner decisions 1-4, 2026-12-03);
+implemented 2026-12-03; verified 2026-12-07 by the agent run
+(`manual/installer_13_agent_run.py`) and the owner's live run
+(`manual/installer-13-standalone-workspace-handoff.md`). The live run found
+dictionary forms voiced on the wrong route under a single-language
+`[tts].language_mode`; fixed before closing. The same gap in the voice guide
+is open: `tasks/bug_reports/2026-12-07-voice-guide-pronunciation-routing.md`.
 **Story:** `story-installer-and-workspaces.md`, task 13 (key decision
 "Explicit selection"; decisions 2, 4, 11).
 **Predecessors:** `tasks/done/task-installer-4-grant-store.md` (grants,

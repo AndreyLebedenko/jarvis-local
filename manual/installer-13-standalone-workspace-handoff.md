@@ -6,7 +6,7 @@ prepared it and ran none of the live parts. The agent did run, in a scratch fold
 commands of Step 1 (the `init` command and the files) and Step 2 (output in "Dry-run
 output"). It never started Jarvis, so everything from Step 4 on is unverified until you
 run it.
-Card: `tasks/task-installer-13-standalone-workspace.md`.
+Card: `tasks/done/task-installer-13-standalone-workspace.md`.
 
 What it answers:
 
@@ -28,6 +28,28 @@ Documentation debt, stated on purpose: the user documentation of the installer s
 (story task 12) is not written. This handoff does not rely on it. Everything it needs is
 named below with its source; the facts the checks compare against come from your own
 machine (Step 0) and from what you see and hear.
+
+## Who runs what (split agreed with the owner, 2026-12-07)
+
+Everything that needs no speakers, no microphone and no live model was run by the
+agent on 2026-12-07:
+
+- Steps 0, 1 and 2 as written (their output is in "Agent run output" at the end).
+- Steps 4 to 9 through `manual/installer_13_agent_run.py`: the real standalone app
+  (`build_app` with the project, `wire`, the real `TtsOutput` and `McpHost`) with a
+  scripted model, a TTS engine that records the text it is given, and a temporary app
+  home, so `project_grants.json`, the journal and `config.toml` of this folder are not
+  touched; the probe MCP server runs in its own process and the grant and revoke
+  commands are the real ones. Run it yourself with
+  `.venv\Scripts\python.exe manual\installer_13_agent_run.py` (exit 0 when every check
+  passes). It answers questions 1 (start-up lines, both states), 4, 5, and of question 3
+  everything except the sound itself.
+
+Left for you, about five minutes, needs Jarvis stopped beforehand: Steps 0 and 1 (to
+get your own project), Step 4 (the two start-up lines in the real log, started by
+`Jarvis.cmd`), Step 5 up to and including the label (hear the two words, see the
+Journal), and the cleanup of Step 9 without the `revoke` line (nothing was approved).
+Steps 2, 3, 6, 7 and 8 are optional for you.
 
 Privacy: nothing leaves this machine. The probe MCP server (Step 3) opens no socket and
 reads no file. The model that answers is the local Ollama one.
@@ -383,15 +405,54 @@ journal root are real journal data: delete them in the Journal view, or leave th
 
 ## What to report back
 
-- The Step 0 output (the eight lines).
-- For Step 2: the three outputs and exit codes.
 - For Step 4: the two log lines.
 - For Step 5: for each of the two words what you heard ("энджин икс", "кубернетис", or
-  something else, and what), what the Journal showed, the `project` value of
-  `session.json`, and what you heard with the file renamed.
-- For Steps 6 and 7 (if done): the model's answers and the log lines.
-- For Step 8: the last log line.
+  something else, and what), what the Journal showed, and the `project` value of
+  `session.json`. The renamed-file control is optional.
+- For any optional step you ran: its output.
 - The first step that differed from "You should see", if any.
+
+## Agent run output (2026-12-07, this machine)
+
+Steps 0 to 2 (Step 2 also checked `--workspace` with `--personal-proxy --status-console`):
+
+```
+tts enabled: True
+tts language_mode: request
+response mode: voice
+shutdown hotkey: ctrl+alt+q
+mcp enabled: False servers: ['knowledge', 'web']
+log directory: D:\AI\Jarvis\logs
+journal root: D:\AI\Jarvis\journal
+grant store: D:\AI\Jarvis\project_grants.json
+Created project <TEMP>\jarvis-ws13-project (name: ScratchCheck, id: d9e70d0e56f24dafb03db8ae7627c046)
+State: NOT_APPROVED
+Cannot start with --workspace: <TEMP>\jarvis-ws13-nowhere: not an existing directory
+exit: 6
+Cannot start with --workspace: <TEMP>\.jarvis.local: not a Jarvis project, directory is missing
+exit: 6
+__main__.py: error: --workspace and --mcp-mode cannot be combined: MCP mode binds a project for each request
+exit: 2
+__main__.py: error: --workspace and --personal-proxy cannot be combined: the proxy does not route by project
+exit: 2
+```
+
+`manual/installer_13_agent_run.py`: 18 checks, 0 failed. They cover:
+- the start-up INFO and WARNING lines of an unapproved project and the single INFO
+  line of an approved one;
+- the probe tools registered; the dictionary forms sent to the Russian route while
+  the screen and the journal keep `nginx` and `Kubernetes`;
+- the session label;
+- a renamed and a restored dictionary taking effect on the next reply;
+- `probe_echo` neither offered nor admitted before the approval (a forced call is
+  refused with `Tool not granted for this project`), then offered and called after a
+  `grant` made while running, with its result in the answer; `probe_time` never
+  offered and refused;
+- `revoke`.
+
+Two deliberate breaks confirmed that the run catches what it claims: with the grant
+check always permitting, 4 checks fail (Steps 6 and 7), and with the dictionary never
+applied, 3 checks fail (Step 5).
 
 ## Dry-run output (agent, this repository, for comparison only)
 
@@ -413,3 +474,13 @@ State: NOT_APPROVED
 ```
 
 The id of your own project differs.
+
+## Owner live run (2026-12-07)
+
+Steps 0, 1, 4, 5 and the Step 9 cleanup run by the owner with
+`[tts].language_mode = "request"`. Start-up lines and session labels matched.
+The first run heard the dictionary forms spelled letter by letter: the
+single-language mode sent the Cyrillic replacement to the English voice. After
+the fix (replaced pieces voiced on the route of their own script, stress mark
+included; agent run step 5 now covers `dynamic` and `request`) the repeat run
+of Step 5 sounded correct.

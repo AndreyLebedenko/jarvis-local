@@ -4,8 +4,10 @@ from jarvis.audio.language_segments import (
     CharsetLanguageStream,
     LanguageSegment,
     segment_by_charset,
+    segment_pieces,
     text_language,
 )
+from jarvis.core.spoken_text import SpokenPiece
 
 
 def collect(*chunks: str) -> list[LanguageSegment]:
@@ -91,3 +93,19 @@ def test_code_spans_do_not_decide_the_language(text):
 
 def test_text_without_letters_has_no_language():
     assert text_language("2 + 2 = ?") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Say okna now.",
+        "Функция parse_user_id готова.",
+        '  "Привет" and hello! ',
+        "42",
+        "",
+    ],
+)
+def test_pieces_without_a_replacement_segment_like_the_plain_text(text):
+    pieces = [SpokenPiece(text)] if text else []
+
+    assert segment_pieces(pieces, None) == segment_by_charset(text)

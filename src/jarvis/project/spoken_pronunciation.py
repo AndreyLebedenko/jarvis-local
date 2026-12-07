@@ -3,6 +3,7 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
+from jarvis.core.spoken_text import SpokenPiece, spoken_text
 from jarvis.project.context import ProjectContext
 from jarvis.project.pronunciation import PronunciationDictionary, PronunciationError
 from jarvis.project.pronunciation_loading import load_pronunciation
@@ -32,9 +33,10 @@ class ProjectPronunciation:
         self._logger = logger
 
     async def apply(self, text: str) -> str:
-        return (await self.rule_for_reply())(text)
+        rule = await self.rule_for_reply()
+        return spoken_text(rule(text))
 
-    async def rule_for_reply(self) -> Callable[[str], str]:
+    async def rule_for_reply(self) -> Callable[[str], list[SpokenPiece]]:
         try:
             dictionary = await asyncio.to_thread(self._loader, self._project.root)
         except PronunciationError as problem:
@@ -45,12 +47,14 @@ class ProjectPronunciation:
             return _unchanged
         return lambda text: self._apply(dictionary, text)
 
-    def _apply(self, dictionary: PronunciationDictionary, text: str) -> str:
+    def _apply(
+        self, dictionary: PronunciationDictionary, text: str
+    ) -> list[SpokenPiece]:
         try:
-            return dictionary.apply(text)
+            return dictionary.pieces(text)
         except Exception:
             self._log_unexpected_failure()
-            return text
+            return [SpokenPiece(text)]
 
     def _log_unexpected_failure(self) -> None:
         self._logger.exception(
@@ -59,5 +63,5 @@ class ProjectPronunciation:
         )
 
 
-def _unchanged(text: str) -> str:
-    return text
+def _unchanged(text: str) -> list[SpokenPiece]:
+    return [SpokenPiece(text)]

@@ -4952,7 +4952,7 @@ mode has no tool loop and is unchanged.
 ## Architecture: standalone workspace (2026-12-03)
 
 Story `tasks/story-installer-and-workspaces.md`, task 13
-(`tasks/task-installer-13-standalone-workspace.md`), key decision "Explicit
+(`tasks/done/task-installer-13-standalone-workspace.md`), key decision "Explicit
 selection", decisions 2, 4, 11. `python -m jarvis --workspace <dir>` runs
 standalone Jarvis inside one project for the whole process. Without the flag
 every path behaves as before. There is no runtime switching, no "last used"
@@ -5070,11 +5070,17 @@ unchanged (CLI flag only).
   traceback, and the reply is then spoken as written, as in the voice guide.
   The rule is applied in `TtsOutput._schedule_voiced`, to each speech unit after
   sentence buffering and language segmentation (`audio/spoken_rule.py`), so a
-  term split across tokens still matches. A unit the rule changes is split
-  again by script when the speech language is charset routing: a Latin term
-  replaced by a Cyrillic form must reach the Russian route, not the English
-  one (the voice guide gets this for free because it replaces before
-  segmenting); a single-language answer keeps its voice. The `+` stress mark
+  term split across tokens still matches. The rule returns the unit as
+  pieces (`core/spoken_text.py`), marking the ones it wrote. A unit it changes
+  is split again by script when the speech language is charset routing; in a
+  single-language answer only the replaced pieces go to the route of the script
+  they are written in and the rest of the unit keeps the unit's language
+  (`segment_pieces`). Either way a Latin term replaced by a Cyrillic
+  form reaches the Russian route, not the English one, and the neutral
+  characters inside a replaced piece (a leading `+` stress mark) stay with it. The voice guide
+  replaces before segmenting, so it gets this only under charset routing; with
+  a single-language mode its whole canvas still goes to one voice (open
+  defect, not fixed by this hook). The `+` stress mark
   needs no handling here: the units go to the same engines as the voice
   guide's, where a Silero `ru` route passes the mark and every other route
   strips it. Only the speech changes: the tokens the Status Console shows, the
