@@ -252,6 +252,12 @@ needs the gate).
    file (size-limited), both `taints_turn`; the index is refreshed at search
    time by comparing mtime and size of granted files (changed files
    re-indexed, removed ones dropped), no background process.
+   Owner decisions 2026-12-07: structural pieces (Python symbols by `ast`,
+   Markdown sections, line runs otherwise) with the symbol name searched
+   separately; hit labels `<name>:<first line>`; graphify not used; the
+   index in `.jarvis.local/index/files.db`; the tools governed by
+   `[scope].read` and offered only under an approved grant.
+   Card: `tasks/task-installer-9-project-file-index.md`.
 10. **Project voice.** Pronunciation dictionary into TTS, voice defaults.
     Owner decisions 2026-11-29: this task is the pronunciation dictionary only
     (live voice-guide speech, `+` stress marks, no grant needed, not applied on
