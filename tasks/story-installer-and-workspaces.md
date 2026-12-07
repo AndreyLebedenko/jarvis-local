@@ -270,7 +270,16 @@ needs the gate).
     filter MCP tools only; an unapproved project starts without project
     access and a start-up warning; the pronunciation dictionary applies to
     standalone spoken replies; CLI flag only.
-    Card: `tasks/task-installer-13-standalone-workspace.md`.
+    Completed 2026-12-07 (implemented 2026-12-03, verified by the agent run
+    and the owner's live run): the flag,
+    one `ProjectContext` handed to the recorder, tool access and speech,
+    session labels for every session the process starts, MCP tool grants
+    enforced per turn (the grant matches the registry name), start-up lines,
+    and the dictionary applied to spoken replies; recorded in `PROJECT.md`
+    ("Architecture: standalone workspace").
+    Card: `tasks/done/task-installer-13-standalone-workspace.md`.
+    Open follow-up: the voice guide voices dictionary forms on the wrong
+    route (`tasks/bug_reports/2026-12-07-voice-guide-pronunciation-routing.md`).
 14. **Project voice defaults.** Per-project language, verbosity, and default
     `speak` guidance (decision 9); decide open question 2 (config layering)
     with it. Moved out of task 10 on 2026-11-29.

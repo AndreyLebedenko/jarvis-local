@@ -7,7 +7,11 @@ punctuation are neutral and are attached to the nearest surrounding text.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import groupby
+
+from jarvis.core.spoken_text import SpokenPiece
 
 DEFAULT_LANGUAGE = "ru"
 ENGLISH = "en"
@@ -68,6 +72,34 @@ def segment_by_charset(text: str) -> list[LanguageSegment]:
     return _merge_adjacent([*stream.feed(text), *stream.close()])
 
 
+def segment_pieces(
+    pieces: Sequence[SpokenPiece], pinned_language: str | None
+) -> list[LanguageSegment]:
+    """Segments of pieces. A replaced piece is voiced by the route of the
+    script it is written in, neutral characters inside it included (the stress
+    mark of "+окна" is part of the Russian segment). Other letters follow their
+    own script, or stay in `pinned_language` when there is one, whatever their
+    script. Neutral characters outside a replaced piece join the run before
+    them, as in segment_by_charset."""
+    routes = [
+        route for piece in pieces for route in _piece_routes(piece, pinned_language)
+    ]
+    characters = "".join(piece.text for piece in pieces)
+    current = next(
+        (route for route in routes if route), pinned_language or DEFAULT_LANGUAGE
+    )
+    routed: list[tuple[str, str]] = []
+    for char, route in zip(characters, routes, strict=True):
+        current = route or current
+        routed.append((char, current))
+    return _merge_adjacent(
+        [
+            LanguageSegment(route, "".join(char for char, _ in run))
+            for route, run in groupby(routed, key=lambda item: item[1])
+        ]
+    )
+
+
 def text_language(text: str) -> str | None:
     """The language a whole text is written in: Russian if any Cyrillic
     letter appears outside code, else English if any Latin letter does,
@@ -99,6 +131,25 @@ def _merge_adjacent(segments: list[LanguageSegment]) -> list[LanguageSegment]:
         for segment in merged
         if segment.text.strip()
     ]
+
+
+def _piece_routes(piece: SpokenPiece, pinned_language: str | None) -> list[str | None]:
+    routes = [_route(char, piece.replaced, pinned_language) for char in piece.text]
+    if not piece.replaced:
+        return routes
+    current = next((route for route in routes if route), None)
+    filled: list[str | None] = []
+    for route in routes:
+        current = route or current
+        filled.append(current)
+    return filled
+
+
+def _route(char: str, replaced: bool, pinned_language: str | None) -> str | None:
+    script = _char_language(char)
+    if script is None or replaced or pinned_language is None:
+        return script
+    return pinned_language
 
 
 def _char_language(char: str) -> str | None:

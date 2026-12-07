@@ -17,6 +17,11 @@ from jarvis.audio.language_segments import (
     text_language,
 )
 from jarvis.audio.speech_emphasis import strip_emphasis
+from jarvis.audio.spoken_rule import (
+    SpokenTextRule,
+    SpokenTextRuleProvider,
+    voiced_units,
+)
 from jarvis.audio.tts_mute import TtsMuteState
 from jarvis.core.bus import EventBus
 from jarvis.core.config import TtsSettings
@@ -423,9 +428,12 @@ class TtsOutput:
         playback_lock: asyncio.Lock | None = None,
         bus: "EventBus | None" = None,
         mute_state: TtsMuteState | None = None,
+        spoken_text_rule: SpokenTextRuleProvider | None = None,
     ) -> None:
         self._settings = settings
         self._bus = bus
+        self._spoken_text_rule_provider = spoken_text_rule
+        self._spoken_text_rule: SpokenTextRule | None = None
         # Reads the state owner rather than caching a flag of its own - see
         # tts_mute.py's docstring. None (no state owner injected) means
         # always-enabled, matching every test/caller that predates muting.
@@ -461,6 +469,14 @@ class TtsOutput:
         self._speak_streaming = event.speak_streaming
         self._speech_language = event.speech_language
         self._units = self._new_units()
+        # Awaited here, not lazily at the first token: this event is awaited
+        # to completion before the reply streams, so the rule is in place for
+        # every unit and no unit has to wait for a file read.
+        self._spoken_text_rule = (
+            await self._spoken_text_rule_provider()
+            if self._spoken_text_rule_provider is not None and event.speak_streaming
+            else None
+        )
 
     async def on_token(self, event: ResponseToken) -> None:
         if self._mute_state is not None and not self._mute_state.enabled:
@@ -468,7 +484,7 @@ class TtsOutput:
         if not self._speak_streaming:
             return
         for text, language in self._units.feed(strip_emphasis(event.text)):
-            self._schedule(text, language)
+            self._schedule_voiced(text, language)
 
     async def on_response_complete(self, event: ResponseComplete) -> None:
         if self._mute_state is not None and not self._mute_state.enabled:
@@ -476,7 +492,7 @@ class TtsOutput:
         if not self._speak_streaming:
             return
         for text, language in self._units.flush():
-            self._schedule(text, language)
+            self._schedule_voiced(text, language)
 
     async def wait_for_pending(self) -> None:
         """Awaits every synthesis/playback task scheduled so far. Useful
@@ -534,6 +550,12 @@ class TtsOutput:
 
     def _new_units(self) -> SpeechUnits:
         return new_speech_units(self._speech_language, self._settings)
+
+    def _schedule_voiced(self, text: str, language: str) -> None:
+        for voiced, voiced_language in voiced_units(
+            text, language, self._spoken_text_rule, self._speech_language
+        ):
+            self._schedule(voiced, voiced_language)
 
     def _schedule(self, text: str, language: str) -> None:
         index = self._next_index

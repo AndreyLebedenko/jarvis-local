@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from jarvis.core.spoken_text import SpokenPiece
 from jarvis.project import (
     PronunciationDictionary,
     PronunciationError,
@@ -377,3 +378,21 @@ def test_text_without_a_term_is_returned_unchanged():
 def test_a_dictionary_built_with_terms_that_differ_only_by_case_is_refused():
     with pytest.raises(ValueError, match="repeats"):
         PronunciationDictionary({"Jarvis": "a", "JARVIS": "b"})
+
+
+def test_the_pieces_mark_which_stretches_a_term_was_replaced():
+    pieces = _terms(Jarvis="Джарвис").pieces("Это Jarvis, друг.")
+
+    assert pieces == [
+        SpokenPiece("Это "),
+        SpokenPiece("Джарвис", True),
+        SpokenPiece(", друг."),
+    ]
+
+
+def test_a_text_without_a_term_is_one_piece_that_is_not_replaced():
+    assert _terms(Jarvis="Джарвис").pieces("Привет") == [SpokenPiece("Привет")]
+
+
+def test_an_empty_text_has_no_pieces():
+    assert _terms(Jarvis="Джарвис").pieces("") == []

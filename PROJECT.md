@@ -4418,10 +4418,10 @@ that a path "is relative to the working directory" (for example
 ## Architecture: project manifest (2026-11-29)
 
 Story `tasks/story-installer-and-workspaces.md`, task 3
-(`tasks/done/task-installer-3-project-manifest.md`). Only the MCP mode reads a
-project at runtime (see "Architecture: MCP project binding"); `app.py` and
-the rest do not import `jarvis.project`; later tasks (grants, `--workspace`)
-build on it.
+(`tasks/done/task-installer-3-project-manifest.md`). The MCP mode reads a
+project per request (see "Architecture: MCP project binding") and the
+standalone `--workspace` run holds one for the whole process (see
+"Architecture: standalone workspace").
 
 - **Model.** A project is a directory whose root holds
   `.jarvis.local/project.toml`. `ProjectManifest(root, id, name,
@@ -4467,7 +4467,7 @@ build on it.
   `.jarvis.local/` directory, or None. It returns only the root and does not
   validate; the caller passes it to `load_project`. This is what the MCP
   binding (task 6) uses for a caller working in a project subfolder, while
-  a standalone `--workspace <dir>` uses the strict loader.
+  a standalone `--workspace <dir>` uses the strict loader (`load_workspace`).
 - **Command.** `python -m jarvis.project init <dir> [--name <name>]`
   (`src/jarvis/project/__main__.py`, `main(argv)`): exit 0 and one line with
   root, name, and id on success; exit 1 and `error: ...` on stderr on
@@ -4484,8 +4484,9 @@ Story `tasks/story-installer-and-workspaces.md`, task 4, decisions 3, 4, 5
 may read and the tools it may use; the owner approves the request on the
 command line; the approval lives in the app home. A cloned repository cannot
 grant itself access by shipping its own `project.toml` (the `direnv allow`
-model). This task is pure logic and a CLI: nothing in `app.py`, the MCP mode or
-the tools calls the store or the checks yet (tasks 9 and 13 will).
+model). This task is pure logic and a CLI; the standalone `--workspace` run
+(see "Architecture: standalone workspace") is the first consumer of the store
+and of `may_use_tool`.
 
 - **Request.** Optional `[scope]` table of `.jarvis.local/project.toml`, both
   keys optional, strict (unknown keys refused):
@@ -4595,8 +4596,9 @@ the tools calls the store or the checks yet (tasks 9 and 13 will).
 - **Tool check.** `may_use_tool(grant, name)` is true only for an approved
   name of an `APPROVED` grant. Rule for the consumers that come later: inside
   a project a tool is usable only if it is globally enabled in the Control
-  Center AND granted here; a grant never turns on a tool that is off. Nothing
-  enforces this at runtime yet.
+  Center AND granted here; a grant never turns on a tool that is off. The
+  standalone `--workspace` run enforces it for MCP tools (see "Architecture:
+  standalone workspace").
 - **Commands** (`project/grant_commands.py`, `python -m jarvis.project`).
   `grant <dir>` loads the project strictly, scans it (`project/grant_scan.py`)
   and prints the name, id, canonical root, each pattern with the number of
@@ -4633,9 +4635,10 @@ the tools calls the store or the checks yet (tasks 9 and 13 will).
 Story `tasks/story-installer-and-workspaces.md`, task 5
 (`tasks/done/task-installer-5-session-project-label.md`). The journal stays one
 journal; a session may carry one project id, and search prefers that project's
-sessions. Production sets a label in two places: fork inheritance and the MCP
+sessions. Production sets a label in three places: fork inheritance, the MCP
 project binding (task 6), which labels a new session before its first
-external canvas.
+external canvas, and the standalone `--workspace` run (see "Architecture:
+standalone workspace"), which labels every session it starts.
 
 - **Label.** Key `project` in `<journal>/<session>/session.json`, value the
   32-hex project id (validated with `id_problem` from `jarvis.project.manifest`).
@@ -4761,7 +4764,8 @@ nothing in the process holds a "current project".
   A resolved project costs one roots round trip before a call is enqueued, so
   calls of different callers can enter the queue in a different order than
   they arrived.
-- **Boundary.** Not here: standalone `--workspace` (own card, later), grants,
+- **Boundary.** Not here: standalone `--workspace` (story task 13, see
+  "Architecture: standalone workspace"), grants,
   notes, index, voice dictionary, Status Console surface. `root` is carried
   for the voice dictionary task; nothing reads project files here. No
   relabelling and no migration. `find_project` has no app-home boundary
@@ -4854,8 +4858,9 @@ binding" for the binding).
   heard yet.
 - **Trust (decision 3).** No grant: the file lives in Jarvis's own
   `.jarvis.local/`, changes only what is spoken, and is capped and validated.
-- **Replay gap (decision 4).** Journal replay, standalone dialog speech and
-  personal-proxy speech do not use the dictionary. Replaying an MCP canvas
+- **Replay gap (decision 4).** Journal replay and personal-proxy speech do not
+  use the dictionary; standalone dialog speech of a `--workspace` run does (see
+  "Architecture: standalone workspace"). Replaying an MCP canvas
   would need the project's path, and the journal keeps only the project id;
   revisit when task 4 stores project paths in the app home. A replayed
   derivative therefore still contains the original terms (never a stress
@@ -4932,7 +4937,8 @@ mode has no tool loop and is unchanged.
   localized `SystemEvent` for the Status Console (`ui_text` key
   `tool_call_rejected_untrusted_turn`, en and ru).
 - **Not here.** No confirmation flow or voice confirmation (block only), no
-  project tool grants (`may_use_tool` waits for story task 13), no file reader
+  project tool grants (story task 13 enforces them, see "Architecture:
+  standalone workspace"), no file reader
   (story task 9).
 - **Verification.** Pure tests: `tests/test_untrusted_text_gate.py`
   (declarations, admission rule, taint sources and lifetime, markers, journal,
@@ -4942,6 +4948,160 @@ mode has no tool loop and is unchanged.
   pass never enters the tool loop),
   `tests/main_split/test_main_untrusted_text_gate_journal.py` (the `wire()`
   subscription), `tests/test_journal_view_ui.py` (Journal rendering).
+
+## Architecture: standalone workspace (2026-12-03)
+
+Story `tasks/story-installer-and-workspaces.md`, task 13
+(`tasks/done/task-installer-13-standalone-workspace.md`), key decision "Explicit
+selection", decisions 2, 4, 11. `python -m jarvis --workspace <dir>` runs
+standalone Jarvis inside one project for the whole process. Without the flag
+every path behaves as before. There is no runtime switching, no "last used"
+project and no picker; the tray launcher and Deployment Wizard shortcuts are
+unchanged (CLI flag only).
+
+- **Flag.** `--workspace DIR` (`parse_args`, `src/jarvis/app.py`) names the
+  project root: exactly that directory, loaded with the strict
+  `load_project` through `load_workspace` (`src/jarvis/project/workspace.py`),
+  never searching upward and following links. The argument is validated in
+  `main()` right after `parse_args`, before the single-instance guard (as the
+  personal-proxy settings check is), by `workspace_launch_options`
+  (`src/jarvis/app_project.py`). A project that cannot be loaded (missing
+  directory, missing `.jarvis.local/` or `project.toml`, invalid manifest, a
+  blank argument) prints one line `Cannot start with --workspace: <message>`
+  to stderr, the message naming the directory or file at fault and the
+  problem, and exits with `WORKSPACE_STARTUP_FAILED_EXIT_CODE = 6` (3 is the
+  guard, 4 MCP mode, 5 the proxy). `--workspace` with `--mcp-mode` or
+  `--personal-proxy` is an argument error (exit 2, `parser.error`): MCP mode
+  binds a project per request and the proxy does not route by project.
+  Because the keyword is added to the calls of `run`, `run_with_status_console`
+  and `build_app` only when the flag is given, every existing call is made
+  with exactly its old arguments. `build_app(project=...)` refuses a run mode
+  other than the standalone one.
+- **One context, passed.** `main()` creates one `ProjectContext` and passes it
+  down explicitly (`run`/`run_with_status_console` -> `build_app`), which hands
+  each component what it needs: the recorder gets the project id, tool access
+  and the speech rule get the context. `App.project` and `App.project_access`
+  carry it for `run()`. There is no module- or process-level "current
+  project"; two apps built in one process keep their own projects
+  (`tests/main_split/test_main_workspace.py`).
+- **Session labels.** `JournalRecorder(process_project_id=...)`
+  (`src/jarvis/journal/recorder.py`): every session the recorder begins (the
+  first one, the one after `end_session`, a blank session) is remembered as
+  awaiting the label, and `_append_event` writes the label (idempotent
+  `label_session_project`, `SessionProjectLabeled` on the bus) before the
+  session's first event; a failed label write fails that event write (logged
+  by the recorder's task handler) and is retried by the next event, so no
+  event of such a session is ever written unlabelled. When the label write
+  fails, that event is not journaled (the label-before-first-event invariant
+  wins over keeping the event) and the next event of the session retries the
+  label. A session the recorder leaves (`end_session`, or a new session
+  replacing it) stops being remembered as awaiting its label once the events
+  already scheduled for it have run, so a session whose label never gets
+  written is not kept forever. No empty session is created at start-up.
+  Forks: a source session that carries a label passes it on, as before, even
+  when it is another project's (owner decision, 2026-12-03: a fork keeps a
+  foreign project's label); a fork of an unlabelled source gets the process
+  project, so the process never starts an unlabelled session.
+  Retrieval scoping follows from the existing `SessionProjectScope`; nothing
+  in retrieval changed.
+- **Grant state.** `read_project_grant(project, grants_file)`
+  (`src/jarvis/project/grant_reading.py`) reloads `project.toml` and the grant
+  store from the app home (`RuntimePaths.project_grants_file`, the file
+  `python -m jarvis.project grant` writes) and returns a `GrantReading`: an
+  `EffectiveGrant` or a problem text. A project or store that cannot be read, or
+  a project file that now carries another id than the one the process started
+  with, gives no grant, which means not approved (deny by default).
+  `ProjectToolAccess` (`src/jarvis/tools/project_access.py`) keeps the last
+  reading. It is read at start-up (`refresh()`, logged by the start-up
+  report) and again at the start of every tool-bearing turn
+  (`ToolAwareDialog.chat` calls `begin_turn()` before listing tools), in a
+  thread, so a `grant` or `revoke` run in another terminal, or an edit of the
+  project's scope, takes effect on the next turn without a restart. An
+  unreadable grant logs a WARNING for that turn; a changed state logs one INFO
+  line.
+- **Tool enforcement (decision 1).** Only MCP tools are filtered: inside the
+  project a tool with `provider_kind != "builtin"` is usable only if it is
+  globally enabled AND `may_use_tool(grant, tool.name)`. Builtin tools (camera,
+  memory, history, thinking) stay as globally configured. The same
+  `ToolAccess.permits` check runs in two places: `ToolAwareDialog` leaves a
+  tool out of the offered list (the model never sees it), and `ToolDispatcher`
+  refuses a call naming it, in `_refusal_of_unusable_tool` next to the
+  disabled check, with the model-facing error `Tool not granted for this
+  project: '<name>'`, a `ToolCallFinished` with that error, and the
+  localized system event `mcp_call_rejected_tool_not_granted`. A granted tool
+  that is disabled stays refused as disabled. The check sits after the provider
+  admission gate and before the client lookup, the taint gate and any send.
+  `McpHost` receives the access as `tool_access` and builds the dispatcher with
+  it. **Which name the grant matches: the registry name** (`RegisteredTool.name`,
+  the name the model sees and the Control Center shows; for a provider with a
+  `tool_adapters` table it is the adapter's public name), not `upstream_name`.
+  A project asks for the name its owner sees; the upstream name is a server
+  detail that an adapter may hide or change
+  (`tests/test_project_tool_access.py`,
+  `test_the_grant_matches_the_public_name_not_the_upstream_name`). A grant
+  covers the whole request: the approval records the request hash, so editing
+  `[scope].tools` after approval makes the state `CHANGED` until approved again.
+- **Not approved (decision 2).** `NOT_APPROVED`, `CHANGED`, `MOVED` or an
+  unreadable store: Jarvis starts, labels sessions, applies the dictionary, and
+  offers no MCP tool inside the project.
+- **Start-up lines.** `run()` calls `report_project_startup` right after
+  logging is configured and the app is built. It logs one INFO line, `Project
+  '<name>' (id <id>) at <resolved root>: grant <approved | not approved |
+  changed since approval | moved since approval | unreadable>`, and for any
+  state but approved one WARNING naming the state, the root, the problem when
+  there is one, and the exact command `python -m jarvis.project grant <root>`
+  (quoted when the root has spaces); text in
+  `src/jarvis/project/startup_report.py`. The Status Console surface for the
+  project is story task 11.
+- **Pronunciation (decision 3).** `ProjectPronunciation`
+  (`src/jarvis/project/spoken_pronunciation.py`) is the one component that
+  reads a project's dictionary (in a thread, fresh each time) and applies it
+  with the plain-speech fallback and the log texts; the voice guide
+  (`VoiceGuideService._with_project_pronunciation`, `apply` on the whole canvas
+  before segmenting) and the standalone run share it, only the hook points
+  differ. For the standalone run it gives `TtsOutput` a per-reply
+  speech rule. Hook point: `TtsOutput.on_request_started` awaits
+  `spoken_text_rule()` for every `ModelRequestStarted` whose `speak_streaming`
+  is true (so mode 3's muted first pass reads nothing and its spoken derivative
+  pass reads once). That event is awaited before the reply streams, so the rule
+  is in place for every unit. The file is read in a thread for each reply
+  (`load_pronunciation`, nothing cached); an invalid file logs `Pronunciation
+  dictionary not applied: <problem>`, any other failure is logged with its
+  traceback, and the reply is then spoken as written, as in the voice guide.
+  The rule is applied in `TtsOutput._schedule_voiced`, to each speech unit after
+  sentence buffering and language segmentation (`audio/spoken_rule.py`), so a
+  term split across tokens still matches. The rule returns the unit as
+  pieces (`core/spoken_text.py`), marking the ones it wrote. A unit it changes
+  is split again by script when the speech language is charset routing; in a
+  single-language answer only the replaced pieces go to the route of the script
+  they are written in and the rest of the unit keeps the unit's language
+  (`segment_pieces`). Either way a Latin term replaced by a Cyrillic
+  form reaches the Russian route, not the English one, and the neutral
+  characters inside a replaced piece (a leading `+` stress mark) stay with it. The voice guide
+  replaces before segmenting, so it gets this only under charset routing; with
+  a single-language mode its whole canvas still goes to one voice (open
+  defect, not fixed by this hook). The `+` stress mark
+  needs no handling here: the units go to the same engines as the voice
+  guide's, where a Silero `ru` route passes the mark and every other route
+  strips it. Only the speech changes: the tokens the Status Console shows, the
+  history and the journal keep the text as written. Journal replay
+  (`ReplayPlayer`), the voice guide path and the personal proxy are untouched
+  by this hook. A phrase key that spans two sentences is not matched, because
+  each unit is replaced alone. Known cost: a term at the start of a reply that
+  becomes its own unit is voiced as a separate synthesis, exactly as it would
+  without the dictionary.
+- **Not here.** No project file reading or index (task 9), no notes (task 8),
+  no voice defaults (task 14), no Status Console surface or approval UI
+  (task 11), no runtime switching. MCP mode, its per-request binding and the
+  untrusted-text gate are unchanged.
+- **Verification.** Pure tests: `tests/test_project_workspace.py` (loading,
+  reading the approval, start-up text), `tests/test_project_tool_access.py`
+  (the rule, offered list, dispatcher, re-read per turn, name choice),
+  `tests/test_journal_process_project.py` (labels), `tests/test_spoken_rule.py`
+  (speech rule, per-reply dictionary), `tests/main_split/test_main_workspace.py`
+  (arguments, exit code, wiring, start-up lines, shown and journaled text
+  unchanged), `manual/tests/test_installer_13_probe_mcp_server.py`. Human
+  handoff: `manual/installer-13-standalone-workspace-handoff.md`.
 
 ## Architecture: deployment (2026-11-24)
 
