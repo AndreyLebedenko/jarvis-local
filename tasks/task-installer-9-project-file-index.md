@@ -141,7 +141,8 @@ tool returns is untrusted text and taints the turn.
   refresh, never shown to the model as content. The read tool refuses such a
   file with a one-sentence reason.
 - **Structural pieces (decision 2026-12-07).** Pieces of one file never
-  overlap and together cover every line:
+  overlap and together cover every non-blank line (a piece whose lines are
+  all blank, after cutting, is not stored):
   - Python (`.py`): each function and method is a piece named by its
     qualified name (`StorageTest.veryLongTest`, nested functions included),
     parsed with the standard library `ast`; decorators belong to the
@@ -254,6 +255,10 @@ Second review of 2026-12-07 (critic), also folded in: only pieces of files
 current in this refresh are returned; one fingerprint-read-fingerprint
 protocol for indexing and reading; a camel-case query word also matches the
 whole identifier in code bodies.
+Implementation review of 2026-12-07 (opencode): pieces made only of blank
+lines are dropped after cutting, so blank runs between definitions do not
+become empty named hits (600 blank lines before `def f()` must not hide
+`f:601` behind ten empty `f:` pieces); coverage is every non-blank line.
 The last one extends owner decision 2 (the read tool gains an optional
 argument); confirmed by the owner on 2026-12-07.
 
@@ -276,7 +281,8 @@ argument); confirmed by the owner on 2026-12-07.
       binary, non-UTF-8, oversized and ungranted files with a one-sentence
       reason; a stale `expected_revision` reads nothing and asks for a new
       search.
-- [ ] Pieces of a file never overlap and cover every line: Python functions
+- [ ] Pieces of a file never overlap and cover every non-blank line; no
+      stored piece is all blank: Python functions
       and methods by qualified name, the rest of a class by the class name,
       module-level lines unnamed, a non-parsing file by line runs; Markdown
       sections up to the next heading of any level, preamble unnamed,

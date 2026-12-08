@@ -14,6 +14,7 @@ from typing import Protocol
 
 from jarvis.app_logger import logger
 from jarvis.app_project import (
+    project_file_tool_provider,
     project_options,
     report_project_startup,
     workspace_launch_options,
@@ -64,6 +65,7 @@ from jarvis.core.config import (
     DEFAULT_UI_CONFIG_PATH,
     DIALOG_PROFILE_BY_REASONING,
     HISTORY_TOOL_PROVIDER_NAME,
+    PROJECT_FILES_TOOL_PROVIDER_NAME,
     SPOKEN_DERIVATIVE_PROFILE,
     TRANSCRIPTION_PROFILE,
     VOICE_INTENT_PROFILE,
@@ -2088,11 +2090,12 @@ def build_app(
         logger=logger,
         query_embedder=semantic_query_embedder,
     )
+    morphology = Pymorphy3Normalizer()
     history_retrieval_service = HistoryRetrievalService(
         history_corpus_repository,
         semantic_projection,
         settings.history.semantic,
-        Pymorphy3Normalizer(),
+        morphology,
         annotation_lexical=annotation_search_index,
         annotation_semantic=annotation_semantic_index,
         annotation_repository=annotation_overlay_repository,
@@ -2114,6 +2117,11 @@ def build_app(
         ),
     )
     history_tool_provider.register_tools(tool_registry)
+    project_access = (
+        ProjectToolAccess(project, paths.project_grants_file)
+        if project is not None
+        else None
+    )
     transcription_service = (
         _build_transcription_service(
             settings,
@@ -2167,11 +2175,13 @@ def build_app(
         logger=logger,
         process_project_id=project.id if project is not None else None,
     )
-    project_access = (
-        ProjectToolAccess(project, paths.project_grants_file)
-        if project is not None
-        else None
-    )
+    project_file_clients = {}
+    if project_access is not None:
+        project_file_provider = project_file_tool_provider(
+            settings.project_files, project_access, morphology
+        )
+        project_file_provider.register_tools(tool_registry)
+        project_file_clients[PROJECT_FILES_TOOL_PROVIDER_NAME] = project_file_provider
     # Always constructed, never conditionally omitted - see the App
     # dataclass's mcp_host field comment for why this is still safe under
     # the "off equals the capability does not exist" invariant.
@@ -2182,6 +2192,7 @@ def build_app(
         builtin_clients={
             BUILTIN_TOOL_PROVIDER_NAME: builtin_tool_provider,
             HISTORY_TOOL_PROVIDER_NAME: history_tool_provider,
+            **project_file_clients,
         },
         ui_language=settings.ui.language,
         tool_access=project_access,

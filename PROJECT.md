@@ -4890,11 +4890,11 @@ mode has no tool loop and is unchanged.
   tainted turn. Left unset, an MCP tool has `taints_turn = true` and
   `gated_when_tainted = true` unless its `data_boundary` is `local`; a
   builtin tool has both `false`. Only `remember` declares
-  `gated_when_tainted = true` (`src/jarvis/tools/builtin.py`); no builtin
-  declares `taints_turn` yet. The hook is for the file-reading tool of story
-  task 9. The history tools (`search_history`, `read_history`) are not a
-  source: journal history, external canvases and personal-proxy text are
-  excluded (decision 3).
+  `gated_when_tainted = true` (`src/jarvis/tools/builtin.py`); the only
+  builtin tools that declare `taints_turn` are the two project file tools
+  (see "Architecture: project file index"). The history tools
+  (`search_history`, `read_history`) are not a source: journal history,
+  external canvases and personal-proxy text are excluded (decision 3).
 - **Lifetime.** `TurnTaint` (`src/jarvis/tools/turn_taint.py`) is created by
   the tool loop (`ToolAwareDialog.chat`) when a turn starts and passed to every
   `ToolDispatcher.dispatch` of that turn. It records the first tool that
@@ -4938,8 +4938,8 @@ mode has no tool loop and is unchanged.
   `tool_call_rejected_untrusted_turn`, en and ru).
 - **Not here.** No confirmation flow or voice confirmation (block only), no
   project tool grants (story task 13 enforces them, see "Architecture:
-  standalone workspace"), no file reader
-  (story task 9).
+  standalone workspace"), no file reader of its own (the file tools of story
+  task 9 are its first source, see "Architecture: project file index").
 - **Verification.** Pure tests: `tests/test_untrusted_text_gate.py`
   (declarations, admission rule, taint sources and lifetime, markers, journal,
   fork seed), `tests/test_tool_presentation.py` (one taint per turn, the
@@ -5022,7 +5022,10 @@ unchanged (CLI flag only).
 - **Tool enforcement (decision 1).** Only MCP tools are filtered: inside the
   project a tool with `provider_kind != "builtin"` is usable only if it is
   globally enabled AND `may_use_tool(grant, tool.name)`. Builtin tools (camera,
-  memory, history, thinking) stay as globally configured. The same
+  memory, history, thinking) stay as globally configured, except a builtin
+  that declares `requires_approved_project` (the project file tools, see
+  "Architecture: project file index"): it is permitted only while the grant
+  is `APPROVED`. The same
   `ToolAccess.permits` check runs in two places: `ToolAwareDialog` leaves a
   tool out of the offered list (the model never sees it), and `ToolDispatcher`
   refuses a call naming it, in `_refusal_of_unusable_tool` next to the
@@ -5090,7 +5093,8 @@ unchanged (CLI flag only).
   each unit is replaced alone. Known cost: a term at the start of a reply that
   becomes its own unit is voiced as a separate synthesis, exactly as it would
   without the dictionary.
-- **Not here.** No project file reading or index (task 9), no notes (task 8),
+- **Not here.** No project file reading or index (task 9, see
+  "Architecture: project file index"), no notes (task 8),
   no voice defaults (task 14), no Status Console surface or approval UI
   (task 11), no runtime switching. MCP mode, its per-request binding and the
   untrusted-text gate are unchanged.
@@ -5102,6 +5106,266 @@ unchanged (CLI flag only).
   (arguments, exit code, wiring, start-up lines, shown and journaled text
   unchanged), `manual/tests/test_installer_13_probe_mcp_server.py`. Human
   handoff: `manual/installer-13-standalone-workspace-handoff.md`.
+
+## Architecture: project file index (2026-12-07)
+
+Story `tasks/story-installer-and-workspaces.md`, task 9, decisions 4, 5, 6, 8,
+11 (`tasks/task-installer-9-project-file-index.md`). Inside a standalone
+`--workspace` project the local model can search the project's granted files
+and read one of them. Search returns a few short hits, each a structural piece
+of a file with its path, line range and a label such as
+`StorageTest.veryLongTest:16001`. The index is a deletable cache that is
+brought up to date at search time. Everything either tool returns is untrusted
+text and taints the turn. Code: `src/jarvis/project_files/` (index, queries,
+reading) and `src/jarvis/tools/project_files.py` (the two tools).
+
+- **Where the tools exist.** `build_app` registers them only when it is given a
+  project (`--workspace`, standalone run): `project_file_tool_provider`
+  (`src/jarvis/app_project.py`) builds the provider and `build_app` registers
+  it as a builtin client under the reserved provider name `project_files`
+  (`PROJECT_FILES_TOOL_PROVIDER_NAME`, `src/jarvis/core/config.py`, so no MCP
+  server may take it). Without the flag, and in MCP and personal-proxy modes,
+  nothing is registered. They are builtin tools, so `[scope].tools` does not
+  name them; the files they reach are `[scope].read`. The global Control
+  Center per-tool switch applies as for every builtin.
+- **Access rule (how `ToolAccess` learns it).** `RegisteredTool` has a
+  declaration `requires_approved_project` (default false), set by the two
+  tools at registration like `taints_turn`. `ProjectToolAccess.permits`
+  (`src/jarvis/tools/project_access.py`) returns true for such a tool only
+  when the grant of the turn is `APPROVED` AND (the tool is builtin OR
+  `may_use_tool` grants it), so the flag never widens MCP access; every other
+  builtin is still permitted, every other MCP tool still needs
+  `may_use_tool`. The same `permits` runs
+  in both places as before: `ToolAwareDialog` leaves the tools out of the
+  offered list and `ToolDispatcher` refuses a call naming one with `Tool not
+  granted for this project: '<name>'`, under `NOT_APPROVED`, `CHANGED`,
+  `MOVED` and an unreadable store, and a grant change applies from the next
+  turn (the grant is re-read at the start of every tool-bearing turn). Chosen
+  over a hard-coded name list in the access class because the declaration sits
+  next to the tool it describes, so a later project-bound builtin (notes, task
+  8) needs no change in the access class, and over a second `ToolAccess`
+  because the dispatcher and the dialog take exactly one. The provider also
+  refuses a call when the grant it reads (`ProjectToolAccess.grant`, the one
+  the turn was offered) is not `APPROVED`.
+- **Tools.** `search_project_files(query, limit?)`: at most 10 hits by default,
+  at most 20 (a larger `limit` is lowered to 20). A hit carries `path`
+  (relative, `/`-separated), `start_line`, `end_line`, `label`, `revision` and
+  a snippet (at most 240 characters, one line). The answer is a one-line
+  summary plus the hits in `structured_content`.
+  `read_project_file(path, start_line?, line_count?, expected_revision?)`:
+  lines of one granted file from `start_line` (1-based, default 1). The text is
+  the content; `structured_content` carries `path`, `revision`, `start_line`,
+  `end_line`, `total_lines` and `next_line`. `[project_files].max_read_chars`
+  caps the file text of the answer; the continuation note is appended after
+  that text and is not counted in the cap. A cut answer ends with `[Cut at the
+  N character limit after line L. Continue with start_line=L+1.]`; a single
+  line longer than the cap is cut and the note says the rest of that line is
+  not readable through this tool (plus the next line to read). When
+  `expected_revision` is given, it is compared with the fingerprint taken right
+  after `may_read`, before the file is read or classified: a difference refuses
+  with "changed since the search" and says to search again, whatever the file
+  has become (a binary file included). Only then the consistent read runs, and
+  if that read yields another revision the file is changing and nothing is
+  returned; this comparison comes before any binary, non-UTF-8 or oversized
+  refusal, so a file that turned unreadable after the pre-check is reported
+  as changing. The tool takes `path` and `start_line`; it never parses a label.
+  Refusals are one sentence naming the path the model asked for (not the
+  resolved target of a link) and the reason (`'x' cannot be read: no approved
+  pattern matches.`). Both declare `taints_turn`
+  and not `gated_when_tainted`, so after either runs `remember` and non-local
+  MCP tools are refused for the rest of the turn.
+- **Every path is checked now.** The read tool calls `may_read` and reads the
+  decision's `resolved` path. Search checks candidate hits with `may_read` in
+  ranked order and drops a refused one before the limit is applied (one verdict
+  per file), so a stale index entry can neither expose a file the current
+  grant does not cover nor hide a permitted hit.
+- **Index store** (`index_store.py`): `<project>/.jarvis.local/index/files.db`
+  (SQLite), created on first search. Deleting it loses nothing and is the way
+  to force a full re-index. `index_metadata` holds `index_format_version`
+  (`INDEX_FORMAT_VERSION`, a code constant: bump it whenever piece cutting,
+  identifier splitting or the stored shape changes), `max_piece_lines` and
+  `max_file_bytes`; any mismatch with the running code or config deletes the
+  database and builds it again, nothing else invalidates the whole index.
+  `files` has one row per file the refresh looked at (relative path, resolved
+  path, `mtime_ns`, size, identity as text because Windows file ids exceed
+  signed 64 bits, state `indexed`, `skipped_binary`, `skipped_encoding` or
+  `skipped_size`, revision), so an unchanged skipped file is not opened again.
+  `pieces` (path, line range, qualified name) and an FTS5 table of the same
+  row ids. The database is valid only when its `sqlite_master` rows (type,
+  name, SQL) are exactly those a fresh database made by the same
+  `_create_schema` has (so the object kinds, the constraints and the FTS5
+  definition are proved, and the FTS5 shadow tables need no list: they are
+  read from the reference database), the metadata matches, and every stored
+  row loads (any `TypeError`, `ValueError`, `OverflowError` or
+  `sqlite3.Error` while loading counts as invalid). A file that is not SQLite,
+  has an extra or missing object, or holds a row that cannot be loaded is
+  deleted and built again, not repaired. Safety net: when an `sqlite3.Error`
+  comes from the index during one search (refresh or match), the search
+  closes it, deletes the database and its sidecars and builds it again once,
+  then retries the search once; a second failure is a tool error. The delete
+  goes through the same location check as `open_index` (`discard_index`), so
+  it never deletes through a link. Every connection is forced to
+  `PRAGMA journal_mode=DELETE` right after opening, and the mode SQLite
+  reports must be `delete`; otherwise the index is invalid and is rebuilt. WAL
+  persists in the database file and is invisible to `sqlite_master`, so an
+  index left in WAL mode by someone else would make SQLite write `-wal` and
+  `-shm` next to it; the rollback journal is kept (not `MEMORY` or `OFF`)
+  because the per-file transaction needs it. The search opens its own connection in a worker
+  thread and closes it. Writes go only to `.jarvis.local/index/`
+  (`.jarvis.local` is on the always-deny list, so the index never indexes
+  itself). Before anything is created, opened or deleted, `open_index`
+  resolves `.jarvis.local`, `.jarvis.local/index`, `files.db` and its
+  sidecars `files.db-journal`, `files.db-wal` and `files.db-shm` (when they
+  exist, a dangling link included); if any of them resolves anywhere but its
+  own place under the canonical project root (a symlink or junction), it raises
+  `IndexLocationRefused`, the search is a tool error, and nothing is written
+  or deleted. The index directory is created only after `.jarvis.local` was
+  found to be in place.
+- **Refresh at search time** (`refresh.py`, decision 2026-12-03). Every search
+  first lists the files the grant covers: `list_scope_files`
+  (`src/jarvis/project/grant_scan.py`), the walk and filters of the `grant`
+  scan (approved patterns, always-deny list, a file link inside the root is
+  listed as the file it points to, a directory link is never entered), then
+  `may_read` for each name. Each file's fingerprint (`fingerprint.py`:
+  `mtime_ns`, size, `st_ino`, resolved path) is compared with the stored one.
+  New or changed: read, classified, cut, and its old pieces replaced together
+  with its row in one transaction. A file that became binary, non-UTF-8 or too
+  large loses its pieces in the same way. A path that is no longer listed
+  (deleted, renamed, no longer granted) loses its row and pieces. A file whose
+  fingerprint differs before and after its read, or that cannot be read now, is
+  not recorded in this refresh; the next search tries again. Each file is its
+  own transaction, so an interrupted refresh leaves every file at its old or
+  at its new state. **Freshness limit (accepted):** a file replaced by one with
+  the same `mtime_ns`, size, identity and target (some restores from a backup)
+  is not noticed until it changes again or the index is deleted. Hashing every
+  file on every search was rejected: it reads every file each time. No
+  background process, no watcher. Known cost: the walk enters every real
+  directory of the project (`.git` and dependency folders included, as the
+  `grant` scan does) before the patterns filter the names; its time is in the
+  log line.
+- **Only current pieces are returned.** `RefreshReport.current` maps the path
+  of every file whose stored row equals the state this refresh observed to its
+  revision; a search keeps only pieces whose file is in it with the same
+  revision. A file that changed during its read, could not be read, or was
+  otherwise left behind contributes no hits to that search even when old
+  pieces of it remain in the database. The guarantee is "matches the file as
+  of its last check in this refresh"; the file may change afterwards (while the
+  other files are walked, or before the model reads it), which is not checked
+  again or locked against: the hit's `revision` carries the checked state and
+  `expected_revision` on the following read detects a later change.
+- **Revision and consistent read** (`fingerprint.py`, `file_content.py`).
+  `revision` is the first 16 hex digits of a SHA-256 of the fingerprint.
+  Indexing and the read tool share one protocol: fingerprint, read,
+  fingerprint again; when the two differ the result is thrown away (the refresh
+  does not record the file; the read tool returns no content and says the file
+  is changing). Otherwise the revision comes from that fingerprint, so the
+  content and the revision a read returns always belong together.
+- **Which files.** UTF-8 text of at most `[project_files].max_file_bytes`
+  (default 1 MiB), with or without a byte order mark (the mark is not part of
+  the text). A file with a NUL byte or invalid UTF-8 is skipped; skipped files
+  are counted in the log line and never shown as content. The read tool
+  refuses them with one sentence.
+- **Pieces** (`file_pieces.py`). One definition of a line (`lines.py`: `\n`,
+  `\r\n`, `\r`, as `ast` counts). Pieces of a file never overlap and cover every
+  non-blank line. Python (`.py`, `python_pieces.py`, standard library `ast`):
+  every function and method is a piece named by its qualified name
+  (`StorageTest.veryLongTest`, nested functions `outer.inner`); a decorator
+  belongs to its definition; the lines of a class outside its methods are
+  pieces named by the class; a function's lines around a nested function are
+  pieces of that function; lines outside any definition are unnamed; a file
+  that does not parse falls back to line runs. Markdown (`.md`,
+  `markdown_pieces.py`): an ATX heading line starts a piece that runs to the
+  next heading of any level, named by its heading path (`Architecture: project
+  grants > Store`); text before the first heading is an unnamed piece; fenced
+  code blocks (backtick or tilde fences) hide their lines from heading
+  detection; only ATX headings (`#` to `######` followed by text) are
+  recognised, a setext heading (a line underlined with `===` or `---`) is
+  ordinary text, and an empty ATX heading (`#`, `# `, `###`) is not a heading
+  either: its line stays in the piece it is in. Any other file: runs of
+  lines. A piece longer than `[project_files].max_piece_lines` (default 60) is
+  cut into consecutive runs that keep its name (pieces are cut exactly so,
+  nothing is merged). Then any piece whose lines are all blank is not stored
+  (`piece_shaping.py`), so a gap between definitions, or a long run of blank
+  lines, never becomes a hit that matches a name or path and shows nothing;
+  blank lines inside a piece stay in it. `INDEX_FORMAT_VERSION` was raised to
+  2 with this rule and to 3 with the normalization below.
+- **Labels** (`labels.py`). `<name>:<first line of the piece>`:
+  `Application.main:1`, `StorageTest.veryLongTest:16001`; the next run of a cut
+  piece `StorageTest.veryLongTest:16061`; an unnamed piece `<module>:<line>`.
+  Built when a hit is returned, never stored in a searchable column, so line
+  numbers never become search terms. The line is what follows the last `:`.
+- **Unicode normalization** (`identifiers.normalized`). Piece text, names and
+  paths are indexed in NFC form and a query is turned into NFC before it is
+  cut into words, so canonically equivalent spellings (a letter plus a
+  combining mark, or the precomposed letter) match each other in both
+  directions; ranking compares NFC forms too. The read tool returns the
+  file's text as written; a search snippet comes from the indexed text, so it
+  may show the NFC form.
+- **Identifier splitting** (`identifiers.py`). One function for indexing and
+  queries (on NFC text): split on every non-letter-or-digit (`_`, `.`, `/`,
+  `-`, spaces, brackets) and at case changes (`veryLongTest` -> `very long test`,
+  `HTTPServer` -> `http server`) and between letters and digits (`utf8` ->
+  `utf 8`), lower-cased.
+- **Searchable columns.** FTS5 `unicode61` (which treats `_` as a separator and
+  does not split CamelCase: `veryLongTest` stays one token) over three columns:
+  the piece text; the qualified name as the original plus its split parts; the
+  file path as the original plus its split parts (so `read_check.py`,
+  `PROJECT.md` and `src/jarvis/project` are found).
+- **Query** (`match_query.py`). The query text is never passed to FTS5 as
+  syntax. It is cut into words where `unicode61` cuts text (a word is a run of
+  letters, digits and combining marks; every other character, `_` included,
+  separates: a decomposed `e` + accent is one word), each word becomes one
+  group,
+  groups are joined by `AND` as in journal search, every term is quoted and a
+  prefix. A word that splits into several parts (a case change, or a letter
+  next to a digit) is `("whole"* OR ("part"* AND "part"*))`: the whole word
+  matches a call such as `storage.veryLongTest()` in a body, which `unicode61`
+  keeps as one token; the parts match the split name and path columns. Any
+  other word is its `Pymorphy3Normalizer.forms` joined by `OR` (the same
+  normalizer instance as journal retrieval). Mixed Russian and English gives
+  groups of both scripts. `AND`, `OR`, `NEAR`, quotes, brackets, `-`, `*` in the
+  query are words or nothing, never operators. A query with no word is refused
+  with one sentence and nothing is searched. Observed with real FTS5 (pinned
+  in `tests/test_project_files_search.py`): a decomposed word (`e` + U+0301,
+  or Cyrillic `e` U+0435 + U+0308) matches the same word with or without the
+  mark; a precomposed Cyrillic `yo` (U+0451) in a file is found by a query with
+  U+0451, and by a query with plain U+0435 only through the `e`-to-`yo` forms
+  of the morphology (FTS5 `unicode61` alone does not fold a precomposed U+0451
+  into U+0435).
+- **Order** (`search.py`). By tier, then by score, then by path and
+  `start_line`: tier 1 the whole query (lower-cased, trimmed) equals the
+  piece's path or qualified name; tier 2 it equals the file name or the last
+  part of the qualified name (`veryLongTest`; in Markdown the last heading);
+  tier 3 everything else by FTS5 bm25 with weights text 1, name 5, path 3.
+  Tiers 1 and 2 are guaranteed; inside tier 3 a name or path match is only
+  preferred. All matching pieces are ranked in memory before `may_read` and
+  the limit are applied.
+- **Log lines.** One INFO line per search (`jarvis.project_files.search`):
+  `query_chars`, `hits`, and the refresh counts `checked`, `indexed` (files
+  read again), `removed`, `skipped` (files in a skipped state), `unreadable`,
+  `changing`, `walk_ms`, `index_ms`; and one per successful read
+  (`jarvis.project_files.reading`): project id, relative path, line range.
+  File content and query text are never logged. A dedicated access log is story
+  task 11.
+- **Config.** `[project_files]` (`ProjectFilesSettings`): `max_read_chars`
+  (16000), `max_file_bytes` (1048576), `max_piece_lines` (60), each a positive
+  integer; unknown keys and other values are a `ConfigError`.
+  `max_file_bytes` and `max_piece_lines` rebuild the index when changed.
+- **Not here.** No call graph or symbol relations, no embeddings, no writes to
+  project files, no notes (task 8), no Status Console surface or access log
+  (task 11), no `.gitignore` handling beyond the patterns and the deny list. MCP
+  mode, the personal proxy, journal retrieval and the gate's rule are unchanged.
+- **Verification.** Pure tests on tmp directories:
+  `tests/test_project_files_identifiers.py`, `test_project_files_pieces.py`,
+  `test_project_files_fingerprint.py`, `test_project_files_refresh.py`,
+  `test_project_files_index_store.py` (structural validation, index location),
+  `test_project_files_search.py`, `test_project_files_reading.py`,
+  `test_project_files_tools.py` (declarations, access, gate, calls),
+  `test_config_project_files.py`, `test_project_grant_scan.py` (the listing),
+  `tests/main_split/test_main_project_files.py` (registration per run mode,
+  dispatch). Tests that need a symbolic link skip where the environment may
+  not create one; junction tests run on Windows. Human handoff:
+  `manual/installer-9-project-file-index-handoff.md`.
 
 ## Architecture: deployment (2026-11-24)
 
