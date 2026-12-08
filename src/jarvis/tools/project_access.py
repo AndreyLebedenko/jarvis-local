@@ -4,6 +4,9 @@ half; the enable switch stays with the registry.
 
 Builtin tools (camera, memory, history, thinking) are not filtered: the grant
 limits the tools a project's own request can name, which are the MCP tools.
+The exception is a builtin that declares `requires_approved_project` (the
+project file tools): it is permitted only while the grant is APPROVED, and its
+access to files is then the grant's `[scope].read`, not `[scope].tools`.
 A grant matches the name the model sees, `RegisteredTool.name` (the adapter's
 public name), not the upstream server's name.
 """
@@ -15,7 +18,7 @@ from pathlib import Path
 
 from jarvis.project import ProjectContext, may_use_tool
 from jarvis.project.grant_reading import GrantReading, read_project_grant
-from jarvis.project.grants import EffectiveGrant
+from jarvis.project.grants import EffectiveGrant, GrantState
 from jarvis.tools.registry import RegisteredTool
 
 logger = logging.getLogger(__name__)
@@ -75,6 +78,11 @@ class ProjectToolAccess:
             )
 
     def permits(self, tool: RegisteredTool) -> bool:
+        if tool.requires_approved_project and not self._is_approved():
+            return False
         if tool.provider_kind == "builtin":
             return True
         return self._grant is not None and may_use_tool(self._grant, tool.name)
+
+    def _is_approved(self) -> bool:
+        return self._grant is not None and self._grant.state is GrantState.APPROVED

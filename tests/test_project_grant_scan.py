@@ -5,7 +5,7 @@ import pytest
 from _project_support import make_junction, make_symlink, write_files
 
 from jarvis.project.errors import ProjectError
-from jarvis.project.grant_scan import LinkEscape, scan_scope
+from jarvis.project.grant_scan import LinkEscape, list_scope_files, scan_scope
 from jarvis.project.scope import RequestedScope
 
 
@@ -152,3 +152,43 @@ def test_an_unreadable_directory_is_an_error_naming_it(
 
     with pytest.raises(ProjectError, match="cannot be scanned"):
         _scan(root, "**")
+
+
+def _listed(root: Path, *patterns: str) -> list[str]:
+    return list_scope_files(root, RequestedScope(read=tuple(sorted(patterns))))
+
+
+def test_the_files_a_scope_covers_are_listed_sorted_and_relative(root: Path) -> None:
+    write_files(root, "src/b.py", "README.md", "src/a.py", "docs/x.md")
+
+    assert _listed(root, "src/*.py", "README.md") == [
+        "README.md",
+        "src/a.py",
+        "src/b.py",
+    ]
+
+
+def test_the_listing_leaves_out_always_denied_files(root: Path) -> None:
+    write_files(root, "ok.txt", ".env", "keys/a.pem", ".git/config", ".jarvis.local/x")
+
+    assert _listed(root, "**") == ["ok.txt"]
+
+
+def test_the_listing_does_not_enter_a_directory_link_that_leaves_the_root(
+    root: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside"
+    write_files(outside, "secret.txt")
+    write_files(root, "a.txt")
+    make_junction(root / "ext", outside)
+
+    assert _listed(root, "**") == ["a.txt"]
+
+
+def test_a_file_link_inside_the_root_is_listed_as_the_file_it_points_to(
+    root: Path,
+) -> None:
+    write_files(root, "real.txt")
+    make_symlink(root / "alias.txt", root / "real.txt")
+
+    assert _listed(root, "**") == ["real.txt"]

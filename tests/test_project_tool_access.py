@@ -412,3 +412,35 @@ def test_the_refusal_text_exists_in_both_ui_languages() -> None:
     for language in ("en", "ru"):
         text = ui_text("mcp_call_rejected_tool_not_granted", language, tool="x")
         assert "x" in text
+
+
+async def test_the_approved_project_flag_never_widens_access_for_an_mcp_tool(
+    tmp_path: Path,
+) -> None:
+    project = _Project(tmp_path, ["lookup"])
+    project.approve()
+    await project.access.begin_turn()
+
+    flagged_builtin = RegisteredTool(
+        name="project_thing",
+        description="",
+        schema={},
+        provider="builtin",
+        provider_kind="builtin",
+        requires_approved_project=True,
+    )
+
+    assert project.access.permits(_mcp("lookup", requires_approved_project=True))
+    assert not project.access.permits(
+        _mcp("not_requested", requires_approved_project=True)
+    )
+    assert project.access.permits(flagged_builtin)
+
+
+async def test_a_flagged_mcp_tool_is_not_permitted_without_an_approval(
+    tmp_path: Path,
+) -> None:
+    project = _Project(tmp_path, ["lookup"])
+    await project.access.begin_turn()
+
+    assert not project.access.permits(_mcp("lookup", requires_approved_project=True))

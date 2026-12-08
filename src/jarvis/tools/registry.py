@@ -26,6 +26,7 @@ class RegisteredTool:
     fixed_arguments: JSONObject = field(default_factory=dict)
     taints_turn: bool | None = None
     gated_when_tainted: bool | None = None
+    requires_approved_project: bool = False
 
     def __post_init__(self) -> None:
         """Untrusted-text gate declarations, fixed at registration (never by

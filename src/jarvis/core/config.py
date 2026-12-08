@@ -56,8 +56,13 @@ def app_home() -> Path:
 
 BUILTIN_TOOL_PROVIDER_NAME = "builtin"
 HISTORY_TOOL_PROVIDER_NAME = "history"
+PROJECT_FILES_TOOL_PROVIDER_NAME = "project_files"
 RESERVED_LOCAL_TOOL_PROVIDER_NAMES = frozenset(
-    {BUILTIN_TOOL_PROVIDER_NAME, HISTORY_TOOL_PROVIDER_NAME}
+    {
+        BUILTIN_TOOL_PROVIDER_NAME,
+        HISTORY_TOOL_PROVIDER_NAME,
+        PROJECT_FILES_TOOL_PROVIDER_NAME,
+    }
 )
 
 _TOML_SECTION_LINE = re.compile(
@@ -476,6 +481,17 @@ class AttachmentSettings:
     # (tasks/attachment-policy-v1.6.0.md) - see config.example.toml for the
     # danger warning above this field.
     max_audio_clips: int = 3
+
+
+@dataclass(frozen=True)
+class ProjectFilesSettings:
+    """Limits of the file tools of a standalone `--workspace` run. Changing
+    max_file_bytes or max_piece_lines makes the next search rebuild the
+    project's file index."""
+
+    max_read_chars: int = 16000
+    max_file_bytes: int = 1048576
+    max_piece_lines: int = 60
 
 
 @dataclass(frozen=True)
@@ -1045,6 +1061,7 @@ class Settings:
     sound_cues: SoundCueSettings = field(default_factory=SoundCueSettings)
     clipboard: ClipboardSettings = field(default_factory=ClipboardSettings)
     attachments: AttachmentSettings = field(default_factory=AttachmentSettings)
+    project_files: ProjectFilesSettings = field(default_factory=ProjectFilesSettings)
     microphone: MicrophoneSettings = field(default_factory=MicrophoneSettings)
     ui: UiSettings = field(default_factory=UiSettings)
     brand: BrandSettings = field(default_factory=BrandSettings)
@@ -1075,6 +1092,7 @@ _SECTIONS: dict[str, type] = {
     "sound_cues": SoundCueSettings,
     "clipboard": ClipboardSettings,
     "attachments": AttachmentSettings,
+    "project_files": ProjectFilesSettings,
     "microphone": MicrophoneSettings,
     "ui": UiSettings,
     "brand": BrandSettings,
@@ -1290,6 +1308,20 @@ def _build_attachments_section(
             f"[{section_name}].max_audio_clips must be a positive integer, "
             f"got {settings.max_audio_clips}"
         )
+    return settings
+
+
+def _build_project_files_section(
+    section_name: str, raw: dict[str, Any]
+) -> "ProjectFilesSettings":
+    settings = _build_plain_section(section_name, ProjectFilesSettings, raw)
+    for field_ in fields(settings):
+        value = getattr(settings, field_.name)
+        if value < 1:
+            raise ConfigError(
+                f"[{section_name}].{field_.name} must be a positive integer, "
+                f"got {value}"
+            )
     return settings
 
 
@@ -2450,6 +2482,7 @@ _SECTION_BUILDERS: dict[type, Any] = {
     HistorySettings: _build_history_section,
     CameraSettings: _build_camera_section,
     AttachmentSettings: _build_attachments_section,
+    ProjectFilesSettings: _build_project_files_section,
 }
 
 # Sections holding prompt text, whose @file references resolve under

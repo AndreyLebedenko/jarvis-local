@@ -50,6 +50,21 @@ def scan_scope(root: Path, scope: RequestedScope) -> ScopeScan:
     return ScopeScan(counts, tuple(excluded), tuple(escapes))
 
 
+def list_scope_files(root: Path, scope: RequestedScope) -> list[str]:
+    """The files below root that a scope covers now, sorted, relative and
+    '/'-separated: matched by a pattern, not always denied, found by the same
+    walk as scan_scope. A file link inside the root is listed as the file it
+    points to. root must be canonical."""
+    walk = _Walk(root, scope)
+    walk.run()
+    return sorted(
+        relative
+        for relative in walk.files
+        if any(matches_pattern(pattern, relative) for pattern in scope.read)
+        and not is_always_denied(relative)
+    )
+
+
 def is_link_entry(entry: os.DirEntry[str]) -> bool:
     """A symbolic link or any other Windows reparse point, junctions included
     (DirEntry.is_symlink is false for a junction before Python 3.12)."""

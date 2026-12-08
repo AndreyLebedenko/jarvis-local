@@ -435,6 +435,23 @@ max_chars = 20000
 # (tasks/attachment-policy-v1.6.0.md).
 max_audio_clips = 3
 
+[project_files]
+# The two file tools of a standalone `--workspace` run: search_project_files
+# and read_project_file. They see only the files the project's approved
+# [scope].read patterns cover; the index lives in
+# <project>/.jarvis.local/index/files.db and may be deleted at any time.
+#
+# max_read_chars: the most characters one read_project_file answer returns;
+# a longer read is cut and ends with a note naming the next line to read.
+max_read_chars = 16000
+# max_file_bytes: a file larger than this is neither indexed nor readable.
+# Changing it rebuilds the index at the next search.
+max_file_bytes = 1048576
+# max_piece_lines: a function, method or section longer than this is cut into
+# runs of this many lines (a search hit is one piece). Changing it rebuilds
+# the index at the next search.
+max_piece_lines = 60
+
 [journal]
 # Append-only local dialog journal. One app run creates one lazy session on
 # the first accepted turn; voice audio is stored as .wav files next to the

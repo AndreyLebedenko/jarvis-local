@@ -10,9 +10,15 @@ import sys
 from typing import TYPE_CHECKING
 
 from jarvis.app_logger import logger
+from jarvis.core.config import ProjectFilesSettings
 from jarvis.project import ProjectContext, ProjectError
 from jarvis.project.startup_report import startup_report
 from jarvis.project.workspace import load_workspace
+from jarvis.project_files.match_query import WordForms
+from jarvis.project_files.reading import ProjectFileReader
+from jarvis.project_files.search import ProjectFileSearch
+from jarvis.tools.project_access import ProjectToolAccess
+from jarvis.tools.project_files import ProjectFileToolProvider
 
 if TYPE_CHECKING:
     from jarvis.app import App
@@ -35,6 +41,21 @@ def workspace_launch_options(args: argparse.Namespace) -> dict[str, ProjectConte
 
 def project_options(project: ProjectContext | None) -> dict[str, ProjectContext]:
     return {} if project is None else {"project": project}
+
+
+def project_file_tool_provider(
+    settings: ProjectFilesSettings,
+    project_access: ProjectToolAccess,
+    morphology: WordForms,
+) -> ProjectFileToolProvider:
+    """The file tools of a standalone `--workspace` run. They read the grant
+    the access holds for the turn, so what a call may reach is what the turn
+    was offered."""
+    return ProjectFileToolProvider(
+        search=ProjectFileSearch(settings, morphology),
+        reader=ProjectFileReader(settings),
+        grant_source=lambda: project_access.grant,
+    )
 
 
 async def report_project_startup(app: App) -> None:
