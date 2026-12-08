@@ -7,7 +7,7 @@ parts. The agent ran, in a scratch folder, the commands of Step 1 (project creat
 search and read code of this task on that folder without a model (the numbers quoted in
 Step 3). It never started Jarvis, so everything from Step 2 on is unverified until you run
 it.
-Card: `tasks/task-installer-9-project-file-index.md`.
+Card: `tasks/done/task-installer-9-project-file-index.md`.
 
 What it answers:
 

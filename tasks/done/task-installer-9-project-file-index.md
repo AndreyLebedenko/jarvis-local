@@ -1,7 +1,9 @@
 # Task: Installer 9 - project file index
 
-**Status:** Approved (owner decisions 2026-12-03 and 2026-12-07, critic
-review of 2026-12-07 folded in); not started.
+**Status:** Completed. Approved (owner decisions 2026-12-03 and 2026-12-07,
+critic review of 2026-12-07 folded in); implemented 2026-12-07 after four
+rounds of independent review; verified 2026-12-08 by the full automated suite
+and the owner's live run (`manual/installer-9-project-file-index-handoff.md`).
 **Story:** `story-installer-and-workspaces.md`, task 9 (decisions 4, 5, 6, 8,
 11).
 **Predecessors:** `tasks/done/task-installer-4-grant-store.md` (grants,

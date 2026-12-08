@@ -8,7 +8,9 @@ completed 2026-09-27; task 2 (`tasks/done/task-installer-2-path-resolution.md`)
 completed 2026-11-29; task 3 (`tasks/done/task-installer-3-project-manifest.md`)
 task 5 (`tasks/done/task-installer-5-session-project-label.md`) and task 6
 (`tasks/done/task-installer-6-mcp-project-binding.md`) and task 10
-(`tasks/done/task-installer-10-project-pronunciation.md`) completed 2026-11-29. First consumer: the MCP voice guide (decision 11).
+(`tasks/done/task-installer-10-project-pronunciation.md`) completed 2026-11-29;
+task 7, task 13 and task 9
+(`tasks/done/task-installer-9-project-file-index.md`, 2026-12-08) completed since. First consumer: the MCP voice guide (decision 11).
 **Created:** 2026-09-26.
 **Origin:** owner planning dialog, 2026-09-26 ("is there an installer, so
 Jarvis can be deployed into any directory?"), which grew into per-project
@@ -257,7 +259,11 @@ needs the gate).
    separately; hit labels `<name>:<first line>`; graphify not used; the
    index in `.jarvis.local/index/files.db`; the tools governed by
    `[scope].read` and offered only under an approved grant.
-   Card: `tasks/task-installer-9-project-file-index.md`.
+   Completed 2026-12-08 (implemented 2026-12-07, verified by the automated
+   suite and the owner's live run): `search_project_files` and
+   `read_project_file`, the structural index in `.jarvis.local/index/`;
+   recorded in `PROJECT.md` ("Architecture: project file index").
+   Card: `tasks/done/task-installer-9-project-file-index.md`.
 10. **Project voice.** Pronunciation dictionary into TTS, voice defaults.
     Owner decisions 2026-11-29: this task is the pronunciation dictionary only
     (live voice-guide speech, `+` stress marks, no grant needed, not applied on

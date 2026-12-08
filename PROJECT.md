@@ -5110,7 +5110,7 @@ unchanged (CLI flag only).
 ## Architecture: project file index (2026-12-07)
 
 Story `tasks/story-installer-and-workspaces.md`, task 9, decisions 4, 5, 6, 8,
-11 (`tasks/task-installer-9-project-file-index.md`). Inside a standalone
+11 (`tasks/done/task-installer-9-project-file-index.md`). Inside a standalone
 `--workspace` project the local model can search the project's granted files
 and read one of them. Search returns a few short hits, each a structural piece
 of a file with its path, line range and a label such as
