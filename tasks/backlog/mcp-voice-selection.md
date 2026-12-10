@@ -3,12 +3,15 @@
 Status: Backlog.
 Priority: First among upcoming feature work in the active roadmap.
 Origin: Owner planning discussion, 2026-12-10.
+Task card: [Per-request voice profiles in MCP mode](../task-mcp-voice-selection.md).
 
 ## Summary
 
 Let two background agents use distinct voices when they need the owner's
-attention, so the owner can tell who is calling by sound. Start with two
-contrasting voices, one masculine and one feminine.
+attention, so the owner can tell who is calling by sound. A Jarvis voice is a
+profile that selects a TTS voice per language. Start with two contrasting
+Russian voices, one masculine and one feminine. Other languages use their
+existing TTS routes.
 
 ## Scope
 
