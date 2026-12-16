@@ -837,7 +837,7 @@ def test_the_status_console_path_refuses_main_model_controls_and_routes_dock_tex
     monkeypatch.setattr(main_module, "StatusConsoleWindow", lambda **kwargs: window)
     monkeypatch.setattr(main_module, "run", fake_run)
     monkeypatch.setitem(
-        sys.modules, "webview", types.SimpleNamespace(start=lambda start: start())
+        sys.modules, "webview", types.SimpleNamespace(start=lambda start, icon: start())
     )
 
     main_module.run_with_status_console(

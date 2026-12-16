@@ -522,7 +522,9 @@ class StatusConsoleWindow:
         height: int = 900,
         min_size: tuple[int, int] = (480, 420),
         resizable: bool = True,
+        on_native_window: Callable[[int], None] | None = None,
     ) -> None:
+        self._on_native_window = on_native_window
         self._window_factory = window_factory or self._default_window_factory
         self._window: WindowLike | None = None
         self._closed = False
@@ -559,7 +561,22 @@ class StatusConsoleWindow:
             hidden=self._initially_hidden,
         )
         self._hook_native_closed(on_closed)
+        self._hook_native_window()
         return self._window
+
+    def _hook_native_window(self) -> None:
+        """Reports the OS window handle once the GUI has created the window.
+        getattr-guarded like _hook_native_closed, for the same fakes."""
+        window = self._window
+        shown = getattr(getattr(window, "events", None), "before_show", None)
+        if shown is None or self._on_native_window is None:
+            return
+        report = self._on_native_window
+
+        def handle_before_show(*_args: object) -> None:
+            report(window.native.Handle.ToInt64())
+
+        shown += handle_before_show
 
     def set_initial_visibility(self, visible: bool) -> None:
         if self._window is not None:
@@ -627,6 +644,7 @@ class TouchstripWindow(StatusConsoleWindow):
         self,
         window_factory: WindowFactory | None = None,
         title: str = touchstrip_title(DEFAULT_BRAND_NAME),
+        on_native_window: Callable[[int], None] | None = None,
     ) -> None:
         super().__init__(
             window_factory=window_factory,
@@ -636,6 +654,7 @@ class TouchstripWindow(StatusConsoleWindow):
             height=230,
             min_size=(900, 230),
             resizable=False,
+            on_native_window=on_native_window,
         )
 
 

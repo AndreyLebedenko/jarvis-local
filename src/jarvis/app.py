@@ -254,6 +254,8 @@ from jarvis.journal.transcription import (
     OllamaTranscriptionBackend,
     TranscriptionService,
 )
+from jarvis.launcher.identity import load_launcher_identity
+from jarvis.launcher.taskbar import set_taskbar_identity
 from jarvis.mcp_mode.server import (
     McpPortUnavailableError,
     McpServerState,
@@ -2440,9 +2442,22 @@ def create_live_status_console(
         run_mode=app.run_mode,
     )
     brand_name = app.settings.brand.name
-    console = console or StatusConsoleWindow(title=status_console_title(brand_name))
+
+    def claim_taskbar_entry(hwnd: int) -> None:
+        identity = load_launcher_identity(app_home())
+        set_taskbar_identity(hwnd, identity.name, identity.icon)
+
+    console = console or StatusConsoleWindow(
+        title=status_console_title(brand_name), on_native_window=claim_taskbar_entry
+    )
     touchstrip = (
-        (touchstrip or TouchstripWindow(title=touchstrip_title(brand_name)))
+        (
+            touchstrip
+            or TouchstripWindow(
+                title=touchstrip_title(brand_name),
+                on_native_window=claim_taskbar_entry,
+            )
+        )
         if include_touchstrip
         else None
     )
@@ -3628,7 +3643,9 @@ def run_with_status_console(
 
     import webview
 
-    webview.start(start_jarvis)
+    # Without icon= pywebview takes the window icon from python.exe.
+    window_icon = load_launcher_identity(app_home()).icon
+    webview.start(start_jarvis, icon=str(window_icon))
     engine_done.result()
 
 

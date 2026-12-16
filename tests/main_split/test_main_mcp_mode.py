@@ -597,7 +597,7 @@ def test_the_status_console_path_composes_mcp_mode_end_to_end(tmp_path, monkeypa
     monkeypatch.setattr(main_module, "StatusConsoleWindow", lambda **kwargs: window)
     monkeypatch.setattr(main_module, "run", fake_run)
     monkeypatch.setitem(
-        sys.modules, "webview", types.SimpleNamespace(start=lambda start: start())
+        sys.modules, "webview", types.SimpleNamespace(start=lambda start, icon: start())
     )
 
     main_module.run_with_status_console(
