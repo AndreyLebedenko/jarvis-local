@@ -1,8 +1,8 @@
 # Task: Per-request voice profiles in MCP mode
 
-Status: Approved by the owner, 2026-12-10. Awaiting implementation.
+Status: Completed.
 Priority: First upcoming feature in the active roadmap.
-Origin: [MCP voice selection backlog](backlog/mcp-voice-selection.md).
+Origin: [MCP voice selection backlog](../backlog/mcp-voice-selection.md).
 
 ## Summary
 
@@ -51,18 +51,34 @@ speech queue.
 
 ## Acceptance criteria
 
-- [ ] `list_voices` advertises the two profiles, their Russian voice coverage,
+- [x] `list_voices` advertises the two profiles, their Russian voice coverage,
       and the default profile ID.
-- [ ] Omitting `voice` yields the same routing as explicitly selecting the
+- [x] Omitting `voice` yields the same routing as explicitly selecting the
       default. Existing configuration continues to work.
-- [ ] An unknown profile ID returns a tool error and consumes no queue slot.
-- [ ] Each profile selects its Russian voice. Non-Russian synthesis units use
+- [x] An unknown profile ID returns a tool error and consumes no queue slot.
+- [x] Each profile selects its Russian voice. Non-Russian synthesis units use
       the existing language routes with either profile. Automated tests cover
       Russian-only, non-Russian, and mixed speech.
-- [ ] An end-to-end automated test with a fake TTS engine submits different
+- [x] An end-to-end automated test with a fake TTS engine submits different
       profiles from two MCP clients while playback is busy. Both requests play
       in FIFO order, each with its selected voice, with no overlap or
       interruption caused by submission.
-- [ ] The human listening check confirms the owner can distinguish the two
+- [x] The human listening check confirms the owner can distinguish the two
       agents by their Russian voices alone.
-- [ ] `python -m pytest`, `ruff check`, and `ruff format --check` pass.
+- [x] `python -m pytest`, `ruff check`, and `ruff format --check` pass.
+
+## Acceptance
+
+Accepted in full by the owner, 2026-12-16, after listening to both voices and a
+mixed Russian and English phrase on a live MCP server. The blind trial of the
+handoff was not reported.
+
+As delivered:
+
+- The second profile is opt-in: `config.example.toml` carries it commented out,
+  so an existing installation keeps a single voice until it is uncommented.
+- Mixed speech uses the English route only with `[tts].language_mode =
+  "dynamic"`; in `request` mode one voice reads the whole phrase.
+- A misspelled speaker name is accepted at startup and fails at playback.
+- The Settings form refuses a config the next start could not load, except the
+  MCP-only single-voice Silero JIT check.

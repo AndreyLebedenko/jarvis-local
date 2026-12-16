@@ -1,9 +1,8 @@
 # Backlog: Per-request voice selection in MCP mode
 
-Status: Backlog.
-Priority: First among upcoming feature work in the active roadmap.
+Status: Completed.
 Origin: Owner planning discussion, 2026-12-10.
-Task card: [Per-request voice profiles in MCP mode](../task-mcp-voice-selection.md).
+Task card: [Per-request voice profiles in MCP mode](../done/task-mcp-voice-selection.md).
 
 ## Summary
 
@@ -25,11 +24,11 @@ existing TTS routes.
 
 ## Acceptance criteria
 
-- [ ] `list_voices` advertises both configured voices and identifies the default.
-- [ ] Existing `speak` calls that omit `voice` retain the current default sound.
-- [ ] An unknown `voice` returns a clear tool error before entering the queue.
-- [ ] Two MCP clients can submit different voice IDs to the same endpoint while
+- [x] `list_voices` advertises both configured voices and identifies the default.
+- [x] Existing `speak` calls that omit `voice` retain the current default sound.
+- [x] An unknown `voice` returns a clear tool error before entering the queue.
+- [x] Two MCP clients can submit different voice IDs to the same endpoint while
       playback is busy. Both items use their own voice and play in FIFO order
       without overlap or interruption from submission.
-- [ ] In a human listening check with the two agents, the owner can tell which
+- [x] In a human listening check with the two agents, the owner can tell which
       agent called by the voice alone.

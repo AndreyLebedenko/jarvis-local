@@ -35,7 +35,7 @@ from jarvis.audio.speech_emphasis import strip_emphasis
 from jarvis.audio.speech_language import TtsLanguageMode, resolve_speech_language
 from jarvis.audio.tts import TtsEngine, new_speech_units
 from jarvis.audio.tts_mute import TtsMuteState
-from jarvis.core.config import TtsSettings
+from jarvis.core.config import TtsSettings, TtsVoiceProfile
 from jarvis.core.lifecycle import CharsetSpeechRouting, SpeechLanguage
 from jarvis.journal.corpus import SPOKEN_DERIVATIVE_METADATA_KEY
 from jarvis.journal.events import JournalEvent, JournalEventRef
@@ -52,6 +52,7 @@ class TextReply:
     text: str
     speech_language: SpeechLanguage = field(default_factory=CharsetSpeechRouting)
     emphasis_trusted: bool = False
+    voice_profile: TtsVoiceProfile | None = None
 
 
 @dataclass(frozen=True)
@@ -451,7 +452,17 @@ class ReplayPlayer:
             if on_reply_start is not None:
                 await on_reply_start(index)
             for text, language in units:
-                audio = await self._engine.synthesize(text, language)
+                speaker = (
+                    item.voice_profile.speakers.get(language)
+                    if item.voice_profile is not None
+                    else None
+                )
+                if speaker is None:
+                    audio = await self._engine.synthesize(text, language)
+                else:
+                    audio = await self._engine.synthesize(
+                        text, language, speaker=speaker
+                    )
                 await self._play(audio)
 
     def _read_voice_wav(self, path: Path) -> bytes | None:

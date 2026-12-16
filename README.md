@@ -57,7 +57,7 @@ model (off by default, dry run on by default) - see
 [Personal proxy mode](#personal-proxy-mode---personal-proxy) below. The
 v2.0 headline remains the voice guide
 mode: `Jarvis.cmd --mcp-mode` serves a localhost-only, token-authenticated MCP
-server whose single `speak` tool takes another assistant's long answer as the
+server whose `speak` tool takes another assistant's long answer as the
 canvas, and Jarvis speaks a short derivative guide over it while keeping the
 answer in its Journal as an external answer with its caller - see
 [Voice guide mode](#voice-guide-mode---mcp-mode) below.
@@ -139,8 +139,8 @@ Jarvis is not affiliated with Marvel, Disney, or any related trademark owner.
     source of facts.
 - Voice guide mode (`--mcp-mode`, see
   [Voice guide mode](#voice-guide-mode---mcp-mode)): a localhost-only,
-  token-authenticated MCP server with one tool,
-  `speak(canvas, spoken_text?, guidance?, project?)`. Jarvis speaks a short derivative
+  token-authenticated MCP server with `list_voices` and
+  `speak(canvas, spoken_text?, guidance?, project?, voice?)`. Jarvis speaks a short derivative
   guide over the canvas it is given (or the canvas verbatim, or the caller's
   own text), calls queue instead of interrupting, `Ctrl+Alt+I` stops the current
   one and drops the rest of the queue, and each accepted call is journaled as
@@ -759,10 +759,22 @@ claude mcp add -s user --transport http jarvis http://127.0.0.1:47821/mcp --head
   Claude Code stores it per folder (`-s local` is its default) and only
   sessions started in that folder see it.
 
-The server only ever listens on `127.0.0.1`, and only answers a request that
-carries that token. It is the one MCP tool Jarvis serves,
-`speak(canvas, spoken_text?, guidance?, project?)`; see
+The server listens on `127.0.0.1` and requires that token for both tools.
+`speak(canvas, spoken_text?, guidance?, project?, voice?)` queues speech. See
 [Architecture v2.0](PROJECT.md) for what it stores and how it is labeled.
+
+Use `list_voices` to find a profile ID for `voice`. Omitting `voice` or passing
+`"default"` uses the current TTS routes. To distinguish two agents, keep one on
+`"default"` and give the other a second Russian voice. `config.example.toml`
+has a commented example. With the Russian Silero route (`eugene`), uncomment
+the three `[mcp_mode.voice_profiles.russian_baya]` lines in `config.toml`
+to enable it. If you switch that route to another engine later, update or
+remove the override to match the new model.
+Each profile can select a separate speaker per language, using the model
+already configured for that route. `list_voices` reports explicit overrides in
+`languages` and all languages each profile can speak in `effective_languages`.
+In a mixed utterance, each language without an override uses its current route.
+Changes take effect on restart. All profiles share the same speech queue.
 
 Projects: a client that sends MCP roots (Claude Code does, with its working
 directory) has each answer filed in a Journal session labelled with the project

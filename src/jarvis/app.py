@@ -55,7 +55,7 @@ from jarvis.audio.speech_language import (
     speech_language_contract,
 )
 from jarvis.audio.tts import TtsOutput
-from jarvis.audio.tts_factory import build_tts_engine
+from jarvis.audio.tts_factory import build_tts_engine, validate_voice_profile_models
 from jarvis.audio.tts_mute import TtsMuteState, TtsSpeechEnabledChanged
 from jarvis.core.bus import EventBus
 from jarvis.core.config import (
@@ -1950,6 +1950,8 @@ def build_app(
     # a second model load (VRAM). Replay reuses the same playback_lock and
     # mute_state so it can neither overlap live speech on the device nor
     # play while speech is globally disabled (story-v1.8.2).
+    if run_mode is RunMode.MCP:
+        validate_voice_profile_models(settings.tts, settings.mcp_mode.voice_profiles)
     tts_engine = build_tts_engine(settings.tts, paths.piper)
     tts_output = tts_output or TtsOutput(
         settings.tts,

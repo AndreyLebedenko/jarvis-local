@@ -39,8 +39,10 @@ import math
 import re
 import tomllib
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field, fields, replace
 from pathlib import Path, PureWindowsPath
+from types import MappingProxyType
 from typing import Any, get_args, get_origin
 from urllib.parse import urlsplit
 
@@ -247,6 +249,14 @@ class PiperTtsSettings:
 
 TtsLanguageSettings = SileroTtsSettings | PiperTtsSettings
 TtsFieldValue = str | int | float | bool | None
+TtsSpeaker = str | int
+DEFAULT_VOICE_PROFILE_ID = "default"
+
+
+@dataclass(frozen=True)
+class TtsVoiceProfile:
+    name: str
+    speakers: Mapping[str, TtsSpeaker]
 
 
 @dataclass(frozen=True)
@@ -542,7 +552,7 @@ MCP_MODE_CANVAS_SPEECH_VALUES = ("derivative", "verbatim")
 
 @dataclass(frozen=True)
 class McpModeSettings:
-    """`--mcp-mode`, where Jarvis serves the local `speak` tool. Not to be
+    """`--mcp-mode`, where Jarvis serves `speak` and `list_voices`. Not to be
     confused with [mcp]/McpServerSettings: those are servers Jarvis connects
     to as a client. The bind address is always 127.0.0.1, so there is no host
     key; config.example.toml documents every default and why it was chosen."""
@@ -555,6 +565,7 @@ class McpModeSettings:
     max_spoken_text_chars: int = 8000
     max_project_chars: int = 1024
     queue_capacity: int = 8
+    voice_profiles: dict[str, TtsVoiceProfile] = field(default_factory=dict)
 
 
 PERSONAL_PROXY_STT_DEVICES = ("cuda", "cpu")
@@ -1207,9 +1218,7 @@ def _build_camera_source(location: str, raw: dict[str, object]) -> CameraSource:
 def _build_usb_camera_source(
     location: str, raw: dict[str, object], name: str, description: str
 ) -> UsbCameraSource:
-    _reject_unknown_source_keys(
-        location, raw, {"name", "kind", "description", "device_index"}
-    )
+    _reject_unknown_keys(location, raw, {"name", "kind", "description", "device_index"})
     device_index = raw.get("device_index", 0)
     if not isinstance(device_index, int) or isinstance(device_index, bool):
         raise ConfigError(f"{location}.device_index must be int")
@@ -1223,7 +1232,7 @@ def _build_usb_camera_source(
 def _build_lan_camera_source(
     location: str, raw: dict[str, object], name: str, description: str
 ) -> LanCameraSource:
-    _reject_unknown_source_keys(
+    _reject_unknown_keys(
         location,
         raw,
         {
@@ -1264,7 +1273,7 @@ def _build_lan_camera_source(
     )
 
 
-def _reject_unknown_source_keys(
+def _reject_unknown_keys(
     location: str, raw: dict[str, object], known: set[str]
 ) -> None:
     unknown_keys = set(raw) - known
@@ -1858,7 +1867,8 @@ _MCP_MODE_POSITIVE_INT_FIELDS = (
 def _build_mcp_mode_section(
     section_name: str, raw: dict[str, Any]
 ) -> "McpModeSettings":
-    settings = _build_plain_section(section_name, McpModeSettings, raw)
+    scalars = {key: value for key, value in raw.items() if key != "voice_profiles"}
+    settings = _build_plain_section(section_name, McpModeSettings, scalars)
     if not 1024 <= settings.port <= 65535:
         raise ConfigError(
             f"[{section_name}].port must be an unprivileged port (1024-65535), "
@@ -1878,7 +1888,55 @@ def _build_mcp_mode_section(
             raise ConfigError(
                 f"[{section_name}].{name} must be a positive int, got {value!r}"
             )
-    return settings
+    return replace(
+        settings,
+        voice_profiles=_build_voice_profiles(
+            section_name, raw.get("voice_profiles", {})
+        ),
+    )
+
+
+def _build_voice_profiles(section_name: str, raw: object) -> dict[str, TtsVoiceProfile]:
+    prefix = f"{section_name}.voice_profiles"
+    if not isinstance(raw, dict):
+        raise ConfigError(f"[{prefix}] must be a table")
+    profiles = {}
+    for profile_id, profile_raw in raw.items():
+        location = f"[{prefix}.{profile_id}]"
+        if profile_id == DEFAULT_VOICE_PROFILE_ID:
+            raise ConfigError(f"{location} uses the reserved profile ID 'default'")
+        if not profile_id or profile_id != profile_id.strip():
+            raise ConfigError(
+                f"{location} needs a non-empty ID without outer whitespace"
+            )
+        profiles[profile_id] = _build_voice_profile(location, profile_raw)
+    return profiles
+
+
+def _build_voice_profile(location: str, raw: object) -> TtsVoiceProfile:
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{location} must be a table")
+    _reject_unknown_keys(location, raw, {"name", "speakers"})
+    name = raw.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ConfigError(f"{location}.name must be a non-empty string")
+    speakers = raw.get("speakers", {})
+    if not isinstance(speakers, dict):
+        raise ConfigError(f"{location}.speakers must be a table")
+    selections = {
+        language: _parse_speaker(location, language, speaker)
+        for language, speaker in speakers.items()
+    }
+    return TtsVoiceProfile(name.strip(), MappingProxyType(selections))
+
+
+def _parse_speaker(location: str, language: str, speaker: object) -> TtsSpeaker:
+    if isinstance(speaker, str) or type(speaker) is int:
+        return speaker
+    raise ConfigError(
+        f"{location}.speakers.{language} must be a Silero speaker name "
+        "or Piper speaker ID"
+    )
 
 
 def _require_safe_endpoint(section_name: str, endpoint: str) -> None:
@@ -2571,6 +2629,9 @@ def brand_from_table(raw: dict[str, Any]) -> BrandSettings:
 
 
 def _validate_settings(settings: Settings) -> None:
+    _validate_voice_profile_routes(
+        settings.mcp_mode.voice_profiles, settings.tts.languages
+    )
     reserve = settings.generation.dialog_generation_reserve()
     context_window_tokens = settings.history.prompt_capacity_tokens + reserve.tokens
     if context_window_tokens > settings.backend.num_ctx:
@@ -2599,6 +2660,39 @@ def _validate_settings(settings: Settings) -> None:
             "[vad].padding_noise_rms must be no greater than 0.1, "
             f"got {settings.vad.padding_noise_rms}"
         )
+
+
+def _validate_voice_profile_routes(
+    profiles: Mapping[str, TtsVoiceProfile], routes: Mapping[str, TtsLanguageSettings]
+) -> None:
+    for profile_id, profile in profiles.items():
+        for language, speaker in profile.speakers.items():
+            location = f"[mcp_mode.voice_profiles.{profile_id}].speakers.{language}"
+            route = routes.get(language)
+            if route is None:
+                raise ConfigError(
+                    f"{location} requires a configured TTS language route"
+                )
+            if isinstance(route, SileroTtsSettings):
+                if not isinstance(speaker, str) or not speaker.strip():
+                    raise ConfigError(
+                        f"{location} needs a non-empty Silero speaker name"
+                    )
+            elif type(speaker) is not int or speaker < 0:
+                raise ConfigError(f"{location} needs a non-negative Piper speaker ID")
+
+
+def replace_ui_config(path: str | Path, **selection: Any) -> None:
+    """write_ui_config() that keeps the old file and raises ConfigError when
+    the next start could not load the new one."""
+    path = Path(path)
+    candidate = path.with_name(f"{path.name}.candidate")
+    write_ui_config(candidate, **selection)
+    try:
+        load_settings(path.with_name(DEFAULT_CONFIG_PATH.name), ui_path=candidate)
+        candidate.replace(path)
+    finally:
+        candidate.unlink(missing_ok=True)
 
 
 def write_ui_config(

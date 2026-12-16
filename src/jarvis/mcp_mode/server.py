@@ -1,5 +1,6 @@
 """The --mcp-mode server: one streamable-HTTP MCP endpoint on 127.0.0.1, one
-bearer token, one tool, served by uvicorn inside Jarvis's own event loop.
+bearer token, speech and voice discovery tools, served by uvicorn inside
+Jarvis's own event loop.
 
 The listener is bound separately (`bind_mcp_listener`) so a busy port fails
 startup synchronously, before anything else starts. `McpModeServer.start()`
@@ -31,7 +32,11 @@ from pydantic import Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from jarvis.core.bus import EventBus
-from jarvis.core.config import McpModeSettings
+from jarvis.core.config import (
+    DEFAULT_VOICE_PROFILE_ID,
+    SUPPORTED_TTS_LANGUAGES,
+    McpModeSettings,
+)
 from jarvis.dialog.voice_guide import EnqueueResult, VoiceGuideRequest
 from jarvis.journal.external_canvas import ExternalCanvasCaller, SpeechOrigin
 from jarvis.mcp_mode.project_binding import resolve_project
@@ -49,6 +54,7 @@ MCP_HOST = "127.0.0.1"
 MCP_SERVER_TASK_NAME = "mcp-server"
 PORT_CONFIG_KEY = "[mcp_mode].port"
 SPEAK_TOOL_NAME = "speak"
+LIST_VOICES_TOOL_NAME = "list_voices"
 _SERVER_NAME = "jarvis"
 _GRACEFUL_SHUTDOWN_SECONDS = 2
 _SESSION_ID_HEADER = "mcp-session-id"
@@ -84,6 +90,20 @@ class McpServerStatusChanged:
 
 class SpeakQueue(Protocol):
     def enqueue(self, request: VoiceGuideRequest) -> EnqueueResult: ...
+
+
+@dataclass(frozen=True)
+class VoiceDescription:
+    id: str
+    name: str
+    languages: list[str]
+    effective_languages: list[str]
+
+
+@dataclass(frozen=True)
+class VoiceCatalog:
+    default_voice_id: str
+    voices: list[VoiceDescription]
 
 
 def bind_mcp_listener(port: int) -> socket.socket:
@@ -184,7 +204,9 @@ def speak_tool_description(settings: McpModeSettings) -> str:
         "then ignores this argument (the result says project_arg_ignored). "
         "The result's project field names the project the answer was filed "
         "under, as {id, name}, or is null when there is none; a project "
-        "that cannot be found never fails the call.\n\n"
+        "that cannot be found never fails the call.\n"
+        "voice: optional Jarvis voice profile ID from list_voices. Omit it "
+        "to use the current default TTS routes.\n\n"
         f"Limits, in characters: canvas {settings.max_canvas_chars}, "
         f"spoken_text {settings.max_spoken_text_chars}, "
         f"guidance {settings.max_guidance_chars}, "
@@ -192,7 +214,7 @@ def speak_tool_description(settings: McpModeSettings) -> str:
         "refused, never truncated. A refused call is an error whose text "
         "starts with a code: empty_canvas, canvas_too_long, "
         "empty_spoken_text, spoken_text_too_long, guidance_too_long, "
-        "project_too_long, queue_full, closed."
+        "project_too_long, unknown_voice, queue_full, closed."
     )
 
 
@@ -257,6 +279,9 @@ def build_speak_mcp(settings: McpModeSettings, voice_guide: SpeakQueue) -> FastM
             str | None,
             Field(description="Absolute path inside your project, if no roots."),
         ] = None,
+        voice: Annotated[
+            str | None, Field(description="Voice profile ID from list_voices.")
+        ] = None,
     ) -> CallToolResult:
         request = request_or_error(
             canvas,
@@ -265,6 +290,7 @@ def build_speak_mcp(settings: McpModeSettings, voice_guide: SpeakQueue) -> FastM
             limits=settings,
             caller=_caller_of(ctx),
             project=project,
+            voice=voice,
         )
         if isinstance(request, SpeakError):
             return _tool_result(request)
@@ -276,6 +302,34 @@ def build_speak_mcp(settings: McpModeSettings, voice_guide: SpeakQueue) -> FastM
             project_arg_ignored=binding.argument_ignored,
         )
         return _tool_result(outcome)
+
+    @mcp.tool(
+        name=LIST_VOICES_TOOL_NAME,
+        description=(
+            "List local Jarvis voice profiles. Each profile lists its explicit "
+            "voice languages and the effective languages it can speak through "
+            "its overrides and the current TTS routes."
+        ),
+    )
+    def list_voices() -> VoiceCatalog:
+        effective_languages = sorted(SUPPORTED_TTS_LANGUAGES)
+        return VoiceCatalog(
+            default_voice_id=DEFAULT_VOICE_PROFILE_ID,
+            voices=[
+                VoiceDescription(
+                    DEFAULT_VOICE_PROFILE_ID, "Default", [], effective_languages
+                ),
+                *(
+                    VoiceDescription(
+                        profile_id,
+                        profile.name,
+                        sorted(profile.speakers),
+                        effective_languages,
+                    )
+                    for profile_id, profile in sorted(settings.voice_profiles.items())
+                ),
+            ],
+        )
 
     return mcp
 

@@ -24,7 +24,7 @@ from jarvis.audio.spoken_rule import (
 )
 from jarvis.audio.tts_mute import TtsMuteState
 from jarvis.core.bus import EventBus
-from jarvis.core.config import TtsSettings
+from jarvis.core.config import TtsSettings, TtsSpeaker
 from jarvis.core.lifecycle import (
     CharsetSpeechRouting,
     ModelRequestStarted,
@@ -118,7 +118,11 @@ class TtsEngine(Protocol):
     Silero route concern."""
 
     async def synthesize(
-        self, text: str, language: str = DEFAULT_LANGUAGE
+        self,
+        text: str,
+        language: str = DEFAULT_LANGUAGE,
+        *,
+        speaker: TtsSpeaker | None = None,
     ) -> bytes: ...
 
 
@@ -391,7 +395,13 @@ class BilingualTtsEngine:
     def __init__(self, engines: dict[str, TtsEngine]) -> None:
         self._engines = dict(engines)
 
-    async def synthesize(self, text: str, language: str = DEFAULT_LANGUAGE) -> bytes:
+    async def synthesize(
+        self,
+        text: str,
+        language: str = DEFAULT_LANGUAGE,
+        *,
+        speaker: TtsSpeaker | None = None,
+    ) -> bytes:
         try:
             engine = self._engines[language]
         except KeyError as exc:
@@ -400,7 +410,9 @@ class BilingualTtsEngine:
                 f"Unsupported TTS language for configured routing: {language!r}. "
                 f"Configured languages: {available}"
             ) from exc
-        return await engine.synthesize(text, language)
+        if speaker is None:
+            return await engine.synthesize(text, language)
+        return await engine.synthesize(text, language, speaker=speaker)
 
 
 def _routes_share_one_engine(settings: TtsSettings) -> bool:

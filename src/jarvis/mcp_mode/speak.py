@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from jarvis.core.config import McpModeSettings
+from jarvis.core.config import DEFAULT_VOICE_PROFILE_ID, McpModeSettings
 from jarvis.dialog.voice_guide import (
     EnqueueResult,
     VoiceGuideAccepted,
@@ -29,6 +29,7 @@ class SpeakErrorCode(Enum):
     SPOKEN_TEXT_TOO_LONG = "spoken_text_too_long"
     GUIDANCE_TOO_LONG = "guidance_too_long"
     PROJECT_TOO_LONG = "project_too_long"
+    UNKNOWN_VOICE = "unknown_voice"
     QUEUE_FULL = "queue_full"
     CLOSED = "closed"
 
@@ -90,9 +91,10 @@ def request_or_error(
     limits: McpModeSettings,
     caller: ExternalCanvasCaller,
     project: str | None = None,
+    voice: str | None = None,
 ) -> VoiceGuideRequest | SpeakError:
     """The first failing check wins, in this order: canvas, spoken text,
-    guidance, project. A blank guidance or project counts as absent. The
+    guidance, project, voice. A blank guidance or project counts as absent. The
     request carries no project: `project` is only the caller's argument, and
     only its length is checked here."""
     if guidance is not None and not guidance.strip():
@@ -111,8 +113,19 @@ def request_or_error(
     )
     if error is not None:
         return error
+    profile = None
+    if voice is not None and voice != DEFAULT_VOICE_PROFILE_ID:
+        profile = limits.voice_profiles.get(voice)
+        if profile is None:
+            return SpeakError(
+                SpeakErrorCode.UNKNOWN_VOICE, "choose a profile ID from list_voices"
+            )
     return VoiceGuideRequest(
-        canvas=canvas, spoken_text=spoken_text, guidance=guidance, caller=caller
+        canvas=canvas,
+        spoken_text=spoken_text,
+        guidance=guidance,
+        caller=caller,
+        voice_profile=profile,
     )
 
 

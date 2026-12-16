@@ -20,7 +20,7 @@ from jarvis.audio.replay import (
 from jarvis.audio.speech_language import TtsLanguageMode
 from jarvis.audio.tts_mute import TtsMuteState
 from jarvis.core.bus import EventBus
-from jarvis.core.config import TtsSettings
+from jarvis.core.config import TtsSettings, TtsVoiceProfile
 from jarvis.core.lifecycle import CharsetSpeechRouting, SingleLanguageSpeech
 from jarvis.journal.events import JournalEvent, JournalEventRef, JSONValue
 from jarvis.journal.store import JournalStore
@@ -50,6 +50,18 @@ class _RecordingPlay:
         if self._on_play is not None:
             self._on_play(audio)
         self.played.append(audio)
+
+
+async def test_english_only_reply_uses_the_base_route_with_a_russian_profile():
+    engine = _FakeEngine()
+    play = _RecordingPlay()
+    player = ReplayPlayer(_tts_settings(), engine, play=play)
+    profile = TtsVoiceProfile("Baya", {"ru": "baya"})
+
+    await _replay_and_wait(player, TextReply("English.", voice_profile=profile))
+
+    assert engine.seen == [("English.", "en")]
+    assert play.played == [b"English."]
 
 
 def _event(
