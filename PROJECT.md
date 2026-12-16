@@ -6007,7 +6007,8 @@ the refactoring sweep that left one definition per concept).
   with text `"<code>: <detail>"` (the detail names limits, never the caller's
   text): `empty_canvas`, `canvas_too_long`, `empty_spoken_text` (a given but
   blank `spoken_text`), `spoken_text_too_long`, `guidance_too_long`,
-  `queue_full`, and `closed` (`VoiceGuideRejection.CLOSED`, a shutdown race).
+  `project_too_long`, `unknown_voice`, `queue_full`, and `closed`
+  (`VoiceGuideRejection.CLOSED`, a shutdown race).
   Checks run in that order, lengths are `len()`, and a blank guidance counts
   as absent. The caller is `clientInfo` from `ctx.session.client_params` plus
   the `mcp-session-id` request header, all nullable.
@@ -6015,6 +6016,31 @@ the refactoring sweep that left one definition per concept).
   gives the result its origin without re-deriving the rule. The model-facing
   description states the configured limits and teaches the intonation-marker
   rule for `spoken_text` (see `speech_emphasis.py`).
+- **Per-request voice profiles.** `list_voices` returns `default_voice_id` and
+  `voices` with IDs, display names, `languages` with explicit speaker overrides,
+  and `effective_languages` including those served by base TTS routes. The built-in
+  `default` represents the current routes and has no overrides. Omitting
+  `voice` on `speak` is equivalent to passing `default`. Additional profiles
+  are restart-bound `[mcp_mode.voice_profiles.<id>]` tables whose `speakers`
+  entries select Silero speaker names or Piper integer speaker IDs against
+  the effective `[tts.languages.*]` configuration. Startup validates selector
+  types. MCP composition also rejects overrides for known JIT-only Silero
+  entries using `latest_silero_models.yml` metadata. Missing, unknown, and
+  unreadable entries stay on the lazy load path. An unreadable manifest is
+  logged and checked again at synthesis. The engine validates the actual
+  speaker during synthesis, using the existing playback failure path.
+  `speak` resolves the profile before enqueueing. The queue item carries its
+  profile to the shared `ReplayPlayer`, which applies the override for each
+  synthesis unit's language. Other languages use their current routes. The
+  same loaded engine handles both voices, including the base voice, so a
+  profile does not load a second copy of the existing model. The queue and
+  playback controls are shared across profiles. Journal stores the same
+  speech text and replay uses the current base routes.
+  The Settings form never saves a config the next start would refuse (for
+  example a TTS engine that no longer fits a profile's speaker):
+  `replace_ui_config` loads the candidate `config.ui.toml` over `config.toml`
+  first, keeps the old file on `ConfigError` and reports the error. The
+  MCP-only single-voice JIT check above is not part of that load.
 - **Startup and failure.** `run()` calls the injectable
   `prepare_mcp_server(settings.mcp_mode, voice_guide, bus)` (production:
   `prepare_mcp_mode_server`, i.e. token, bind, build) synchronously, then

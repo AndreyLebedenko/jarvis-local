@@ -251,12 +251,12 @@ that can reduce but never prove absence of sensitive data. The voice-guide
 shape gives the same user value with none of that. May return later as a
 separate canvas source.
 
-## Next feature: voice selection in MCP mode (unversioned)
+## Completed: voice selection in MCP mode (unversioned)
 
-First in the feature backlog. Two contrasting voices let the owner tell
+Accepted by the owner, 2026-12-16. Two contrasting voices let the owner tell
 background agents apart by sound. One Jarvis instance serves `list_voices`
 and accepts an optional `voice` in `speak`, with one shared FIFO speech queue.
-Scope and acceptance criteria are in the [backlog card](backlog/mcp-voice-selection.md).
+Delivery and limits are in the [task card](done/task-mcp-voice-selection.md).
 
 ## Active exploration: external consultation export (unversioned)
 

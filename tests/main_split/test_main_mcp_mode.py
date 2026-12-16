@@ -28,11 +28,15 @@ from jarvis.app import (
 from jarvis.audio.input import UtteranceChunk
 from jarvis.audio.replay import ReplayPlayer
 from jarvis.core.config import (
+    ConfigError,
     HotkeySettings,
     JournalSettings,
     McpModeSettings,
     McpSettings,
     Settings,
+    SileroTtsSettings,
+    TtsSettings,
+    TtsVoiceProfile,
     UiSettings,
 )
 from jarvis.core.lifecycle import WarmupCompleted, WarmupStarted
@@ -502,6 +506,25 @@ def test_only_mcp_mode_builds_a_voice_guide(tmp_path):
 
     assert normal.voice_guide is None
     assert isinstance(_mcp_mode_app(settings).voice_guide, VoiceGuideService)
+
+
+def test_mcp_composition_rejects_selectable_profile_for_a_known_silero_jit_model(
+    tmp_path,
+):
+    settings = Settings(
+        journal=JournalSettings(enabled=False, root=str(tmp_path / "journal")),
+        tts=TtsSettings(
+            languages={"ru": SileroTtsSettings(model="baya_16khz", sample_rate=16000)},
+        ),
+        mcp_mode=McpModeSettings(
+            voice_profiles={
+                "alternate": TtsVoiceProfile("Alternate", {"ru": "eugene"})
+            },
+        ),
+    )
+
+    with pytest.raises(ConfigError, match="single-voice Silero JIT model 'baya_16khz'"):
+        _mcp_mode_app(settings)
 
 
 async def test_the_voice_guide_takes_its_queue_capacity_from_mcp_mode_config(tmp_path):

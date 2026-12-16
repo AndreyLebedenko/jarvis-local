@@ -3292,3 +3292,53 @@ def test_display_title_helper_prefers_the_user_title(tmp_path):
     store.rename_session(session_id, "Mine")
 
     assert _journal_session_title(session_id, store) == "Mine"
+
+
+_PROFILE = (
+    '[mcp_mode.voice_profiles.russian_baya]\nname = "Baya"\n'
+    'speakers = { ru = "baya" }\n'
+)
+_PIPER_ROUTES = {
+    "ru": PiperTtsSettings(model="ru.onnx"),
+    "en": PiperTtsSettings(model="en.onnx"),
+}
+
+
+@pytest.mark.parametrize(
+    ("base_config", "saved_before", "tts_routes"),
+    [
+        (_PROFILE, "", _PIPER_ROUTES),
+        (
+            '[tts.languages.ru]\nengine = "piper"\nmodel = "ru.onnx"\n' + _PROFILE,
+            '[tts.languages.ru]\nengine = "silero"\nmodel = "v3_1_ru"\n'
+            'language = "ru"\nspeaker = "eugene"\nsample_rate = 48000\n',
+            None,
+        ),
+    ],
+    ids=["engine switched in the form", "form falls back to the base engine"],
+)
+async def test_save_config_selection_never_saves_what_the_next_start_would_refuse(
+    tmp_path, base_config, saved_before, tts_routes
+):
+    bus = EventBus()
+    events: list[SystemEvent] = []
+
+    async def on_system_event(event: SystemEvent) -> None:
+        events.append(event)
+
+    bus.subscribe(SystemEvent, on_system_event)
+    (tmp_path / "config.toml").write_text(base_config, encoding="utf-8")
+    ui_config_path = tmp_path / "config.ui.toml"
+    ui_config_path.write_text(saved_before, encoding="utf-8")
+    api = _iteration_2_api(bus, ui_config_path)
+
+    api.save_config_selection("new-model", "USB Headset", tts_routes=tts_routes)
+    await asyncio.sleep(0.05)
+
+    assert ui_config_path.read_text(encoding="utf-8") == saved_before
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "config.toml",
+        "config.ui.toml",
+    ]
+    assert [event.level for event in events] == [EventLevel.WARN]
+    assert "voice_profiles.russian_baya" in events[0].message

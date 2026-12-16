@@ -86,6 +86,83 @@ def test_example_config_matches_documented_defaults(tmp_path):
     assert settings == Settings()
 
 
+def test_config_from_example_accepts_piper_routes_saved_by_the_ui(tmp_path):
+    config = tmp_path / "config.toml"
+    config.write_bytes(EXAMPLE_CONFIG_PATH.read_bytes())
+    ui_config = tmp_path / "config.ui.toml"
+    piper_routes = {
+        "ru": PiperTtsSettings(model="ru.onnx"),
+        "en": PiperTtsSettings(model="en.onnx"),
+    }
+    write_ui_config(
+        ui_config,
+        model="gemma4:12b",
+        microphone_device="",
+        microphone_host_api="",
+        tts_routes=piper_routes,
+    )
+
+    settings = load_settings(config, ui_path=ui_config)
+
+    assert settings.tts.languages == piper_routes
+    assert settings.mcp_mode.voice_profiles == {}
+
+
+def test_mcp_voice_profile_uses_the_effective_engine_for_each_language(tmp_path):
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[tts.languages.en]\nengine = "piper"\nmodel = "voice.onnx"\n'
+        '[mcp_mode.voice_profiles.alternate]\nname = "Alternate"\n'
+        'speakers = { ru = "baya", en = 2 }\n',
+        encoding="utf-8",
+    )
+
+    profile = load_settings(config).mcp_mode.voice_profiles["alternate"]
+
+    assert profile.name == "Alternate"
+    assert profile.speakers == {"ru": "baya", "en": 2}
+
+
+@pytest.mark.parametrize(
+    ("profile_id", "profile_body", "error"),
+    [
+        ("default", 'name = "Default"', "reserved profile ID"),
+        ("alternate", 'name = ""', "name must be a non-empty string"),
+        ("alternate", 'name = "Alternate"\nspeaker = "baya"', "Unknown key"),
+        ("alternate", 'name = "Alternate"\nspeakers = []', "speakers must be a table"),
+        ("alternate", 'name = "Alternate"\nspeakers = { xx = "baya" }', "xx"),
+        ("alternate", 'name = "Alternate"\nspeakers = { en = "baya" }', "en"),
+        ("alternate", 'name = "Alternate"\nspeakers = { ru = " " }', "Silero speaker"),
+        ("alternate", 'name = "Alternate"\nspeakers = { ru = 0 }', "Silero speaker"),
+    ],
+)
+def test_mcp_voice_profile_rejects_invalid_config(
+    tmp_path, profile_id, profile_body, error
+):
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f"[mcp_mode.voice_profiles.{profile_id}]\n{profile_body}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConfigError, match=error):
+        load_settings(config)
+
+
+@pytest.mark.parametrize("speaker", ['"piper"', "-1", "true"])
+def test_mcp_voice_profile_rejects_invalid_piper_speaker(tmp_path, speaker):
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[tts.languages.en]\nengine = "piper"\nmodel = "voice.onnx"\n'
+        '[mcp_mode.voice_profiles.alternate]\nname = "Alternate"\n'
+        f"speakers = {{ en = {speaker} }}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConfigError, match="Piper speaker ID"):
+        load_settings(config)
+
+
 def test_journal_settings_parse_from_config(tmp_path):
     config_path = tmp_path / "config.toml"
     config_path.write_text(

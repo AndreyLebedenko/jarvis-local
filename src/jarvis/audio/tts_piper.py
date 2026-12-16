@@ -3,21 +3,24 @@
 import asyncio
 import io
 import wave
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from jarvis.audio.speech_emphasis import strip_emphasis, strip_stress_marks
 from jarvis.audio.tts import LazyAsyncLoad
-from jarvis.core.config import PiperTtsSettings
+from jarvis.core.config import PiperTtsSettings, TtsSpeaker
 from jarvis.core.runtime_paths import PiperPaths
 
 if TYPE_CHECKING:
     # Type-only: piper stays a lazily-imported runtime dependency (see
     # load_piper_voice()/_load_voice() below). This import never executes.
-    from piper.config import SynthesisConfig
+    from piper.config import PiperConfig, SynthesisConfig
 
 
 class LoadedPiperVoice(Protocol):
+    config: "PiperConfig"
+
     def synthesize(
         self, text: str, synthesis_config: "SynthesisConfig", /
     ) -> object: ...
@@ -116,9 +119,19 @@ class PiperEngine:
             LazyAsyncLoad(route.engine, route.model)
         )
 
-    async def synthesize(self, text: str, language: str = "ru") -> bytes:
+    async def synthesize(
+        self, text: str, language: str = "ru", *, speaker: TtsSpeaker | None = None
+    ) -> bytes:
         del language
         voice, synthesis_config = await self._ensure_voice()
+        if speaker is not None:
+            if type(speaker) is not int:
+                raise ValueError("Piper requires an integer speaker ID")
+            if not 0 <= speaker < voice.config.num_speakers:
+                raise ValueError(
+                    f"Piper speaker ID {speaker} is unavailable in the model"
+                )
+            synthesis_config = replace(synthesis_config, speaker_id=speaker)
         spoken = strip_emphasis(strip_stress_marks(text))
         return await asyncio.to_thread(
             piper_chunks_to_wav_bytes, voice.synthesize(spoken, synthesis_config)

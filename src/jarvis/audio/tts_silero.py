@@ -1,13 +1,14 @@
 """Silero-specific TTS loading, preprocessing, and synthesis adapter."""
 
 import asyncio
+import logging
 import os
 import re
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import torch
 from num2words import num2words
@@ -19,7 +20,12 @@ from jarvis.audio.speech_emphasis import (
 )
 from jarvis.audio.tts import LazyAsyncLoad
 from jarvis.audio.utils import samples_to_wav_bytes
-from jarvis.core.config import SileroTtsSettings, app_home
+from jarvis.core.config import SileroTtsSettings, TtsSpeaker, app_home
+
+if TYPE_CHECKING:
+    from omegaconf import DictConfig
+
+logger = logging.getLogger(__name__)
 
 _MODELS_MANIFEST_FILENAME = "latest_silero_models.yml"
 _NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
@@ -60,11 +66,52 @@ class TtsModelNotCachedError(RuntimeError):
 
 
 class LoadedSileroModel(Protocol):
-    def synthesize(self, text: str) -> torch.Tensor: ...
+    def synthesize(self, text: str, *, speaker: str | None = None) -> torch.Tensor: ...
 
 
 class SileroModelLoader(Protocol):
     def __call__(self, route: SileroTtsSettings) -> LoadedSileroModel: ...
+
+
+def _manifest_model_config(
+    manifest_path: Path, route: SileroTtsSettings
+) -> "DictConfig | None":
+    from omegaconf import DictConfig, OmegaConf
+
+    manifest = OmegaConf.load(manifest_path)
+    try:
+        entry = manifest.tts_models[route.language][route.model].latest
+    except (AttributeError, KeyError, TypeError):
+        return None
+    return entry if isinstance(entry, DictConfig) else None
+
+
+def is_known_single_speaker_silero_model(route: SileroTtsSettings) -> bool:
+    """Identify JIT-only routes from local metadata without probing weights.
+
+    Missing, unknown, or unreadable metadata leaves validation to lazy load.
+    """
+    from omegaconf.errors import GrammarParseError
+    from yaml import YAMLError
+
+    manifest_path = app_home() / _MODELS_MANIFEST_FILENAME
+    try:
+        if not manifest_path.is_file():
+            return False
+        config = _manifest_model_config(manifest_path, route)
+        return (
+            config is not None and not config.get("package") and bool(config.get("jit"))
+        )
+    except (OSError, ValueError, YAMLError, GrammarParseError) as error:
+        # OmegaConf uses ValueError for invalid YAML document types and
+        # interpolation resolution, and UTF-8 decoding can raise it too.
+        logger.warning(
+            "Silero manifest %s could not be read for MCP voice profiles (%s). "
+            "Synthesis will check it again.",
+            manifest_path,
+            type(error).__name__,
+        )
+        return False
 
 
 def ensure_model_cached(
@@ -82,16 +129,12 @@ def ensure_model_cached(
             "(requires network) before starting the offline runtime."
         )
 
-    from omegaconf import OmegaConf
-
-    manifest = OmegaConf.load(repo_manifest)
-    try:
-        model_config = manifest.tts_models[route.language][route.model].latest
-    except (AttributeError, KeyError, TypeError) as exc:
+    model_config = _manifest_model_config(repo_manifest, route)
+    if model_config is None:
         raise TtsModelNotCachedError(
             f"Silero model {route.model!r} for language {route.language!r} is "
             f"not present in {repo_manifest}"
-        ) from exc
+        )
     model_url = model_config.get("package") or model_config.get("jit")
     if not model_url:
         raise TtsModelNotCachedError(
@@ -144,10 +187,10 @@ class PackageSileroModel:
         self._model = model
         self._route = route
 
-    def synthesize(self, text: str):
+    def synthesize(self, text: str, *, speaker: str | None = None):
         kwargs = {
             "text": text,
-            "speaker": self._route.speaker,
+            "speaker": self._route.speaker if speaker is None else speaker,
             "sample_rate": self._route.sample_rate,
         }
         if self._route.put_accent is not None:
@@ -176,7 +219,9 @@ class JitSileroModel:
         self._sample_rate = native_sample_rate
         self._apply_tts = apply_tts
 
-    def synthesize(self, text: str):
+    def synthesize(self, text: str, *, speaker: str | None = None):
+        if speaker is not None:
+            raise ValueError("Silero JIT models use a single voice")
         import torch
 
         audios = self._apply_tts(
@@ -239,15 +284,24 @@ class SileroEngine:
             route.engine, route.model
         )
 
-    async def synthesize(self, text: str, language: str = "ru") -> bytes:
+    async def synthesize(
+        self, text: str, language: str = "ru", *, speaker: TtsSpeaker | None = None
+    ) -> bytes:
         del language
+        if speaker is not None and not isinstance(speaker, str):
+            raise ValueError("Silero requires a speaker name")
         model = await self._ensure_model()
         if self._route.language == "ru":
             prepared = transliterate_latin(normalize_numbers(text))
         else:
             prepared = strip_stress_marks(text)
         prepared = self._apply_emphasis_policy(prepared)
-        audio_tensor = await asyncio.to_thread(model.synthesize, prepared)
+        if speaker is None:
+            audio_tensor = await asyncio.to_thread(model.synthesize, prepared)
+        else:
+            audio_tensor = await asyncio.to_thread(
+                model.synthesize, prepared, speaker=speaker
+            )
         return samples_to_wav_bytes(audio_tensor, self._route.sample_rate)
 
     def _apply_emphasis_policy(self, text: str) -> str:

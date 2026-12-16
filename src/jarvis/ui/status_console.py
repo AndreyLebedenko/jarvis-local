@@ -20,14 +20,15 @@ from jarvis.core.config import (
     SUPPORTED_TTS_LANGUAGES,
     SUPPORTED_UI_LANGUAGES,
     BrandSettings,
+    ConfigError,
     Settings,
     TtsLanguageSettings,
     VadSettings,
     app_home,
+    replace_ui_config,
     tts_route_field_specs,
     tts_route_values,
     update_ui_config_mcp_enabled,
-    write_ui_config,
 )
 from jarvis.core.lifecycle import ModelRequestPassKind
 from jarvis.core.run_mode import RunMode, RunModePolicy
@@ -1160,23 +1161,38 @@ class StatusConsoleApi:
                 ui_message=ui_text(rejected_key, self._language),
             )
             return
-        write_ui_config(
-            self._ui_config_path,
-            model=selection.model,
-            microphone_device=selection.microphone_device,
-            microphone_host_api=selection.microphone_host_api,
-            ui_language=selection.ui_language,
-            vad=selection.vad,
-            tts_routes=selection.tts_routes,
-            tts_enabled=selection.tts_enabled,
-            tts_language_mode=selection.tts_language_mode,
-            mcp_enabled=self._persisted_mcp_enabled(),
-            # The Settings form's own restart-to-apply choice for the mode a
-            # new launch starts in (task 3b) - NOT the live session value,
-            # which only the Status-tab buttons and the hotkey change and
-            # which no Apply may rewrite behind the user's back.
-            response_mode=selection.response_mode,
-        )
+        try:
+            replace_ui_config(
+                self._ui_config_path,
+                model=selection.model,
+                microphone_device=selection.microphone_device,
+                microphone_host_api=selection.microphone_host_api,
+                ui_language=selection.ui_language,
+                vad=selection.vad,
+                tts_routes=selection.tts_routes,
+                tts_enabled=selection.tts_enabled,
+                tts_language_mode=selection.tts_language_mode,
+                mcp_enabled=self._persisted_mcp_enabled(),
+                # The Settings form's own restart-to-apply choice for the mode
+                # a new launch starts in (task 3b) - NOT the live session
+                # value, which only the Status-tab buttons and the hotkey
+                # change and which no Apply may rewrite behind the user's back.
+                response_mode=selection.response_mode,
+            )
+        except ConfigError as error:
+            await publish_system_event(
+                self._bus,
+                self._logger,
+                source="ENGINE",
+                level=EventLevel.WARN,
+                log_message=f"Config menu save rejected: {error}",
+                ui_message=ui_text(
+                    "config_save_rejected_would_not_load",
+                    self._language,
+                    reason=str(error),
+                ),
+            )
+            return
         await publish_system_event(
             self._bus,
             self._logger,

@@ -6,16 +6,35 @@ from typing import Protocol
 from jarvis.audio.language_segments import DEFAULT_LANGUAGE, ENGLISH
 from jarvis.audio.tts import BilingualTtsEngine, TtsEngine
 from jarvis.audio.tts_piper import PiperEngine
-from jarvis.audio.tts_silero import SileroEngine
+from jarvis.audio.tts_silero import SileroEngine, is_known_single_speaker_silero_model
 from jarvis.core.config import (
+    ConfigError,
     PiperTtsSettings,
     SileroTtsSettings,
     TtsLanguageSettings,
     TtsSettings,
+    TtsVoiceProfile,
 )
 from jarvis.core.runtime_paths import PiperPaths
 
 _ROUTED_LANGUAGES = (DEFAULT_LANGUAGE, ENGLISH)
+
+
+def validate_voice_profile_models(
+    settings: TtsSettings, profiles: Mapping[str, TtsVoiceProfile]
+) -> None:
+    overridden_languages = {
+        lang for profile in profiles.values() for lang in profile.speakers
+    }
+    for language in sorted(overridden_languages):
+        route = settings.languages[language]
+        if isinstance(
+            route, SileroTtsSettings
+        ) and is_known_single_speaker_silero_model(route):
+            raise ConfigError(
+                f"[mcp_mode.voice_profiles] cannot select a {language} speaker "
+                f"with single-voice Silero JIT model {route.model!r}"
+            )
 
 
 class EngineBuilder(Protocol):

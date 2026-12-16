@@ -136,6 +136,9 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "config_save_rejected_invalid": (
             "Save cancelled: some settings values are invalid"
         ),
+        "config_save_rejected_would_not_load": (
+            "Save cancelled, Jarvis could not start with these settings: {reason}"
+        ),
         "config_saved_restart_to_apply": "Settings saved - restart Jarvis to apply",
         "warmup_failed": "Model warm-up failed - the first response may be slow",
         "warmup_succeeded": "Model warm-up complete",
@@ -304,6 +307,9 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "config_save_rejected_no_model": "Сохранение отменено: модель не выбрана",
         "config_save_rejected_invalid": (
             "Сохранение отменено: часть значений настроек недопустима"
+        ),
+        "config_save_rejected_would_not_load": (
+            "Сохранение отменено, с такими настройками Jarvis не запустится: {reason}"
         ),
         "config_saved_restart_to_apply": (
             "Настройки сохранены - перезапустите Jarvis, чтобы применить"

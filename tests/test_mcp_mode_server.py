@@ -9,6 +9,7 @@ import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -23,13 +24,32 @@ from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.streamable_http import StreamableHTTPServerTransport
 
+from jarvis.audio.replay import ReplayPlayer
+from jarvis.audio.speech_language import TtsLanguageMode
+from jarvis.audio.tts import BilingualTtsEngine
 from jarvis.core.bus import EventBus
-from jarvis.core.config import McpModeSettings
+from jarvis.core.config import (
+    GenerationSettings,
+    McpModeSettings,
+    PiperTtsSettings,
+    ResponseSettings,
+    SileroTtsSettings,
+    TtsSettings,
+    TtsSpeaker,
+    TtsVoiceProfile,
+    load_settings,
+)
 from jarvis.dialog.voice_guide import (
+    GuideBackend,
     VoiceGuideRejection,
     VoiceGuideRequest,
+    VoiceGuideService,
 )
-from jarvis.journal.external_canvas import ExternalCanvasCaller, SpeechOrigin
+from jarvis.journal.external_canvas import (
+    ExternalCanvasCaller,
+    SpeechOrigin,
+    SpeechStatus,
+)
 from jarvis.mcp_mode.server import (
     BearerTokenMiddleware,
     McpModeServer,
@@ -70,7 +90,7 @@ _JSON_HEADERS = {
 
 
 def _serving(
-    voice_guide: FakeVoiceGuide, settings: McpModeSettings = _SETTINGS
+    voice_guide: SpeakQueue, settings: McpModeSettings = _SETTINGS
 ) -> AsyncIterator[RunningMcpServer]:
     def build(bus: EventBus) -> McpModeServer:
         return McpModeServer(
@@ -232,7 +252,7 @@ def test_the_token_is_absent_from_the_repr_and_str_of_server_objects():
 # --- the speak tool -----------------------------------------------------------
 
 
-async def test_the_server_lists_exactly_the_speak_tool_with_its_schema():
+async def test_the_server_lists_speech_and_voice_discovery_tools_with_their_schemas():
     async with (
         _serving(FakeVoiceGuide()) as running,
         _client(running.url) as (
@@ -242,7 +262,8 @@ async def test_the_server_lists_exactly_the_speak_tool_with_its_schema():
     ):
         listed = await session.list_tools()
 
-    assert [tool.name for tool in listed.tools] == ["speak"]
+    assert [tool.name for tool in listed.tools] == ["speak", "list_voices"]
+    assert listed.tools[1].inputSchema["properties"] == {}
     schema = listed.tools[0].inputSchema
     assert schema["required"] == ["canvas"]
     assert set(schema["properties"]) == {
@@ -250,12 +271,173 @@ async def test_the_server_lists_exactly_the_speak_tool_with_its_schema():
         "spoken_text",
         "guidance",
         "project",
+        "voice",
     }
     assert schema["properties"]["canvas"]["type"] == "string"
-    for optional in ("spoken_text", "guidance", "project"):
+    for optional in ("spoken_text", "guidance", "project", "voice"):
         prop = schema["properties"][optional]
         assert {"type": "string"} in prop["anyOf"]
         assert prop["default"] is None
+
+
+async def test_list_voices_advertises_two_russian_profiles_with_example_opt_in(
+    tmp_path,
+):
+    example = Path(__file__).resolve().parents[1] / "config.example.toml"
+    profile_lines = (
+        "[mcp_mode.voice_profiles.russian_baya]",
+        'name = "Baya"',
+        'speakers = { ru = "baya" }',
+    )
+    commented = "\n".join(f"# {line}" for line in profile_lines)
+    profile_example = "\n".join(profile_lines)
+    config_text = example.read_text(encoding="utf-8")
+    assert commented in config_text
+    config = tmp_path / "config.toml"
+    config.write_text(config_text.replace(commented, profile_example), encoding="utf-8")
+    settings = load_settings(config, ui_path=tmp_path / "absent-ui.toml").mcp_mode
+    guide = FakeVoiceGuide()
+    async with (
+        _serving(guide, settings) as running,
+        _client(running.url) as (session, _),
+    ):
+        result = await session.call_tool("list_voices", {})
+
+    assert not result.isError
+    assert result.structuredContent == {
+        "default_voice_id": "default",
+        "voices": [
+            {
+                "id": "default",
+                "name": "Default",
+                "languages": [],
+                "effective_languages": ["en", "ru"],
+            },
+            {
+                "id": "russian_baya",
+                "name": "Baya",
+                "languages": ["ru"],
+                "effective_languages": ["en", "ru"],
+            },
+        ],
+    }
+    assert not guide.requests
+
+
+async def test_speak_rejects_unknown_voice_and_resolves_the_default_before_enqueueing():
+    guide = FakeVoiceGuide()
+    async with _serving(guide) as running, _client(running.url) as (session, _):
+        refused = await session.call_tool(
+            "speak", {"canvas": "Same", "voice": "missing"}
+        )
+        assert refused.isError
+        assert refused.content[0].text.startswith("unknown_voice:")
+        assert not guide.requests
+
+        omitted = await session.call_tool("speak", {"canvas": "Same"})
+        explicit = await session.call_tool(
+            "speak", {"canvas": "Same", "voice": "default"}
+        )
+
+    assert not omitted.isError
+    assert not explicit.isError
+    assert guide.requests[0] == guide.requests[1]
+
+
+async def test_two_mcp_clients_keep_their_voices_through_the_busy_playback_queue():
+    class FakeEngine:
+        def __init__(self, default: str) -> None:
+            self.default = default
+
+        async def synthesize(
+            self, text: str, language: str = "ru", *, speaker: TtsSpeaker | None = None
+        ) -> bytes:
+            voice = self.default if speaker is None else speaker
+            return f"{language}: {voice}: {text}".encode()
+
+    class Recorder:
+        async def record_external_canvas(self, canvas: str, **metadata: object) -> None:
+            journaled.append((canvas, metadata["speech_status"]))
+            if len(journaled) == 2:
+                done.set()
+
+    async def play(audio: bytes) -> None:
+        played.append(("started", audio.decode()))
+        if len(played) == 1:
+            started.set()
+            await release.wait()
+        played.append(("finished", audio.decode()))
+
+    async def on_error() -> None:
+        pytest.fail("the voice guide could not play a queued request")
+
+    started, release, done = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    played: list[tuple[str, str]] = []
+    journaled: list[tuple[str, object]] = []
+    tts = TtsSettings(
+        languages={"ru": SileroTtsSettings(), "en": PiperTtsSettings("en.onnx")}
+    )
+    engine = BilingualTtsEngine(
+        {"ru": FakeEngine("eugene"), "en": FakeEngine("english")}
+    )
+    guide = VoiceGuideService(
+        backend=Mock(spec=GuideBackend),
+        player=ReplayPlayer(tts, engine, play=play),
+        recorder=Recorder(),
+        bus=EventBus(),
+        generation_settings=GenerationSettings(),
+        response_settings=ResponseSettings(),
+        language_mode=lambda: TtsLanguageMode.DYNAMIC,
+        canvas_only_origin=SpeechOrigin.VERBATIM,
+        on_error=on_error,
+        capacity=_SETTINGS.queue_capacity,
+    )
+    settings = replace(
+        _SETTINGS,
+        voice_profiles={"alternate": TtsVoiceProfile("Alternate", {"ru": "baya"})},
+    )
+    guide.start()
+    try:
+        async with (
+            _serving(guide, settings) as running,
+            _client(running.url) as (first, first_id),
+            _client(running.url) as (second, second_id),
+            asyncio.timeout(5),
+        ):
+            assert first_id() != second_id()
+            first_result = await first.call_tool(
+                "speak", {"canvas": "Первый.", "voice": "default"}
+            )
+            await started.wait()
+            second_result = await second.call_tool(
+                "speak",
+                {
+                    "canvas": "Второй.",
+                    "spoken_text": "Второй. English.",
+                    "voice": "alternate",
+                },
+            )
+
+            assert _payload(first_result)["position"] == 1
+            assert _payload(second_result)["position"] == 2
+            assert played == [("started", "ru: eugene: Первый.")]
+            release.set()
+            await done.wait()
+    finally:
+        await guide.close()
+
+    assert played == [
+        ("started", "ru: eugene: Первый."),
+        ("finished", "ru: eugene: Первый."),
+        ("started", "ru: baya: Второй."),
+        ("finished", "ru: baya: Второй."),
+        ("started", "en: english: English."),
+        ("finished", "en: english: English."),
+    ]
+    assert journaled == [
+        ("Первый.", SpeechStatus.SPOKEN),
+        ("Второй.", SpeechStatus.SPOKEN),
+    ]
 
 
 async def test_the_tool_description_covers_what_the_caller_must_know():

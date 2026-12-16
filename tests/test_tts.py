@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 import torch
+from yaml import YAMLError
 
 from jarvis.audio.tts import (
     _ABBREVIATIONS,
@@ -29,7 +30,7 @@ from jarvis.audio.tts import (
     _append_wav_tail_silence,
     new_speech_units,
 )
-from jarvis.audio.tts_factory import build_tts_engine
+from jarvis.audio.tts_factory import build_tts_engine, validate_voice_profile_models
 from jarvis.audio.tts_mute import TtsMuteState
 from jarvis.audio.tts_piper import (
     PiperEngine,
@@ -54,7 +55,12 @@ from jarvis.audio.tts_silero import (
     ensure_model_cached as _ensure_model_cached,
 )
 from jarvis.core.bus import EventBus
-from jarvis.core.config import PiperTtsSettings, SileroTtsSettings, TtsSettings
+from jarvis.core.config import (
+    PiperTtsSettings,
+    SileroTtsSettings,
+    TtsSettings,
+    TtsVoiceProfile,
+)
 from jarvis.core.lifecycle import (
     CharsetSpeechRouting,
     ModelRequestStarted,
@@ -99,7 +105,8 @@ class _Int16Bytes:
 
 
 class _FakePiperVoice:
-    def __init__(self, chunks) -> None:
+    def __init__(self, chunks, *, num_speakers: int = 4) -> None:
+        self.config = SimpleNamespace(num_speakers=num_speakers)
         self.texts: list[str] = []
         self.synthesis_configs = []
         self._chunks = chunks
@@ -180,6 +187,56 @@ def test_jit_silero_model_rejects_incompatible_sample_rate():
             lambda **kwargs: [],
             SileroTtsSettings(model="baya_16khz", sample_rate=48000),
         )
+
+
+def test_single_voice_silero_model_rejects_explicit_speaker_selection():
+    model = _JitSileroModel(
+        object(),
+        "symbols",
+        16000,
+        lambda **kwargs: [],
+        SileroTtsSettings(model="baya_16khz", sample_rate=16000),
+    )
+
+    with pytest.raises(ValueError, match="single voice"):
+        model.synthesize("Привет!", speaker="eugene")
+
+
+@pytest.mark.parametrize("model", ["v3_1_ru", "unknown-local-model"])
+def test_profile_model_validation_keeps_actual_silero_voice_loading_lazy(model):
+    tts = TtsSettings(languages={"ru": SileroTtsSettings(model=model)})
+    profile = TtsVoiceProfile("Alternate", {"ru": "speaker-listed-by-model"})
+
+    validate_voice_profile_models(tts, {"alternate": profile})
+
+
+def test_profile_model_validation_leaves_a_missing_silero_manifest_to_lazy_load(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr("jarvis.audio.tts_silero.app_home", lambda: tmp_path)
+    tts = TtsSettings(languages={"ru": SileroTtsSettings(model="baya_16khz")})
+    profile = TtsVoiceProfile("Alternate", {"ru": "eugene"})
+
+    validate_voice_profile_models(tts, {"alternate": profile})
+
+
+@pytest.mark.parametrize(
+    ("manifest_text", "load_error"), [("tts_models: [", YAMLError), ("17", OSError)]
+)
+def test_bad_silero_manifest_warns_and_leaves_failure_to_synthesis(
+    tmp_path, monkeypatch, caplog, manifest_text, load_error
+):
+    (tmp_path / "latest_silero_models.yml").write_text(manifest_text, encoding="utf-8")
+    monkeypatch.setattr("jarvis.audio.tts_silero.app_home", lambda: tmp_path)
+    route = SileroTtsSettings(model="baya_16khz")
+    tts = TtsSettings(languages={"ru": route})
+    profile = TtsVoiceProfile("Alternate", {"ru": "eugene"})
+
+    validate_voice_profile_models(tts, {"alternate": profile})
+
+    assert "could not be read for MCP voice profiles" in caplog.text
+    with pytest.raises(load_error):
+        _ensure_model_cached(_FakeSileroModule(tmp_path), route)
 
 
 async def test_silero_engine_caches_a_terminal_load_failure():
@@ -504,12 +561,17 @@ async def test_silero_v5_6_route_synthesizes_only_with_cached_weights(
     weights = tmp_path / "silero" / "model" / "v5_6_ru.pt"
     weights.parent.mkdir(parents=True)
     weights.touch()
-    audio = await build_tts_engine(settings, piper).synthesize("Привет!", "ru")
+    engine = build_tts_engine(settings, piper)
+    audio = await engine.synthesize("Привет!", "ru")
+    await engine.synthesize("Привет!", "ru", speaker="xenia")
+    await engine.synthesize("Привет!", "ru")
 
     silero_module.silero_tts.assert_called_once_with(language="ru", speaker="v5_6_ru")
-    model.apply_tts.assert_called_once_with(
-        text="Привет!", speaker="eugene", sample_rate=24000
-    )
+    assert [call.kwargs["speaker"] for call in model.apply_tts.call_args_list] == [
+        "eugene",
+        "xenia",
+        "eugene",
+    ]
     with wave.open(io.BytesIO(audio), "rb") as wav_file:
         assert wav_file.getframerate() == 24000
         assert wav_file.getnframes() == 240
@@ -677,6 +739,24 @@ async def test_piper_engine_synthesize_returns_wav_bytes_from_chunk_api(tmp_path
     assert synthesis_config.noise_w_scale == 0.7
     assert synthesis_config.normalize_audio is False
     assert synthesis_config.volume == 0.8
+
+    await engine.synthesize("alternate", language="en", speaker=0)
+    await engine.synthesize("default", language="en")
+
+    assert len(load_calls) == 1
+    assert [config.speaker_id for config in voice.synthesis_configs] == [3, 0, 3]
+
+
+async def test_piper_profile_rejects_an_out_of_range_id_for_a_single_voice(tmp_path):
+    model_path, config_path = _write_piper_model_pair(tmp_path)
+    voice = _FakePiperVoice([_piper_chunk(22050, [0])], num_speakers=1)
+    route = PiperTtsSettings(model=str(model_path), config_path=str(config_path))
+    engine = _piper_engine(route, tmp_path, voice_loader=lambda **kwargs: voice)
+
+    with pytest.raises(ValueError, match="speaker ID 1 is unavailable"):
+        await engine.synthesize("This must fail.", language="en", speaker=1)
+
+    assert voice.texts == []
 
 
 @pytest.mark.parametrize(

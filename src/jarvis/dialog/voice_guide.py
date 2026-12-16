@@ -40,6 +40,7 @@ from jarvis.core.config import (
     GenerationOptions,
     GenerationSettings,
     ResponseSettings,
+    TtsVoiceProfile,
 )
 from jarvis.core.lifecycle import SpeechLanguage
 from jarvis.dialog.backend import LENGTH_CAP_DONE_REASON
@@ -72,6 +73,7 @@ class VoiceGuideRequest:
     guidance: str | None = None
     caller: ExternalCanvasCaller | None = None
     project: ProjectContext | None = None
+    voice_profile: TtsVoiceProfile | None = None
 
 
 @dataclass(frozen=True)
@@ -378,7 +380,13 @@ class VoiceGuideService:
             text = await self._with_project_pronunciation(request.project, text)
             trusted = item.origin is SpeechOrigin.CALLER
             await self._play(
-                item, TextReply(text, speech_language, emphasis_trusted=trusted)
+                item,
+                TextReply(
+                    text,
+                    speech_language,
+                    emphasis_trusted=trusted,
+                    voice_profile=request.voice_profile,
+                ),
             )
 
     async def _with_project_pronunciation(
