@@ -229,3 +229,35 @@ def test_a_window_icon_that_tk_rejects_falls_back_to_the_packaged_icon():
         str(ICON_PATH.with_name("broken.ico")),
         str(ICON_PATH),
     ]
+
+
+def tk_window(*, mapped: bool) -> Mock:
+    window = Mock()
+    window.winfo_ismapped.return_value = mapped
+    window.wm_frame.return_value = "0x1a2b"
+    return window
+
+
+def test_a_launcher_window_claims_its_taskbar_entry_once_tk_has_mapped_it(monkeypatch):
+    claimed = Mock()
+    monkeypatch.setattr(window_module, "set_taskbar_identity", claimed)
+    window = tk_window(mapped=False)
+
+    window_module.claim_taskbar_entry(window, LauncherIdentity("Work", ICON_PATH))
+    on_map = window.bind.call_args.args[1]
+    on_map(Mock(widget=Mock()))
+    claimed.assert_not_called()
+    on_map(Mock(widget=window))
+
+    claimed.assert_called_once_with(0x1A2B, "Work", ICON_PATH)
+
+
+def test_an_already_visible_launcher_window_takes_a_new_identity_at_once(monkeypatch):
+    claimed = Mock()
+    monkeypatch.setattr(window_module, "set_taskbar_identity", claimed)
+
+    window_module.claim_taskbar_entry(
+        tk_window(mapped=True), LauncherIdentity("Work", ICON_PATH)
+    )
+
+    claimed.assert_called_once_with(0x1A2B, "Work", ICON_PATH)

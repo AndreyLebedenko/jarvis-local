@@ -102,7 +102,7 @@ def test_status_console_creates_windows_before_starting_pywebview(monkeypatch):
 
     monkeypatch.setattr(main_module, "run", fake_run)
 
-    def start(callback) -> None:
+    def start(callback, icon) -> None:
         assert fake_live_console.windows_created is True
         # The real pywebview always runs its func argument; a fake that
         # never does would deadlock the engine-completion future
@@ -151,7 +151,7 @@ def test_status_console_transport_receives_journal_read_services(monkeypatch):
     monkeypatch.setitem(
         sys.modules,
         "webview",
-        types.SimpleNamespace(start=lambda callback: callback()),
+        types.SimpleNamespace(start=lambda callback, icon: callback()),
     )
 
     main_module.run_with_status_console(settings=Settings(), include_touchstrip=False)
@@ -210,7 +210,7 @@ def test_status_console_starts_history_lifecycle_before_transport(monkeypatch):
     monkeypatch.setitem(
         sys.modules,
         "webview",
-        types.SimpleNamespace(start=lambda callback: callback()),
+        types.SimpleNamespace(start=lambda callback, icon: callback()),
     )
 
     main_module.run_with_status_console(settings=Settings(), include_touchstrip=False)
@@ -265,7 +265,9 @@ def test_launcher_control_binds_to_the_real_shutdown_and_visibility_seams(
     live.close = Mock()
     control = Mock()
     monkeypatch.setitem(
-        sys.modules, "webview", types.SimpleNamespace(start=lambda callback: callback())
+        sys.modules,
+        "webview",
+        types.SimpleNamespace(start=lambda callback, icon: callback()),
     )
     if fail_engine:
         with pytest.raises(RuntimeError, match="launcher engine failure"):
@@ -304,7 +306,7 @@ def test_run_with_status_console_waits_for_a_delayed_engine_callback(monkeypatch
 
     _patch_status_console_composition(monkeypatch, app, fake_run)
 
-    def gui_start_without_join(callback) -> None:
+    def gui_start_without_join(callback, icon) -> None:
         def delayed_callback() -> None:
             # The callback has not even started when start() returns.
             time.sleep(0.15)
@@ -335,7 +337,7 @@ def test_run_with_status_console_reraises_an_engine_callback_failure(monkeypatch
 
     _patch_status_console_composition(monkeypatch, app, failing_run)
 
-    def gui_start_without_join(callback) -> None:
+    def gui_start_without_join(callback, icon) -> None:
         threading.Thread(target=callback).start()
 
     monkeypatch.setitem(

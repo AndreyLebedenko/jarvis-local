@@ -11,6 +11,7 @@ from jarvis.launcher.branding import IconRegeneration
 from jarvis.launcher.identity import DEFAULT_IDENTITY, LauncherIdentity
 from jarvis.launcher.model import LauncherController
 from jarvis.launcher.startup import StartupRegistration
+from jarvis.launcher.taskbar import set_taskbar_identity
 
 BG = "#0A0D14"
 PANEL = "#121724"
@@ -51,6 +52,23 @@ def set_window_icon(window: tk.Misc, icon: Path) -> None:
         window.iconbitmap(str(ICON_PATH))
 
 
+def claim_taskbar_entry(window: tk.Misc, identity: LauncherIdentity) -> None:
+    def claim() -> None:
+        hwnd = int(window.wm_frame(), 16)
+        set_taskbar_identity(hwnd, identity.name, identity.icon)
+
+    def claim_on_map(event: tk.Event) -> None:
+        if event.widget is window:
+            claim()
+
+    # Until Tk maps the window wm_frame() names an inner child. after_idle is
+    # too early: Tk drains the idle queue before it maps.
+    if window.winfo_ismapped():
+        claim()
+    else:
+        window.bind("<Map>", claim_on_map)
+
+
 def dialog(
     root: tk.Tk,
     title: str,
@@ -64,6 +82,7 @@ def dialog(
     window.configure(bg=BG)
     window.resizable(False, False)
     set_window_icon(window, identity.icon)
+    claim_taskbar_entry(window, identity)
     body = tk.Frame(window, bg=BG, padx=28, pady=24)
     body.pack(fill="both", expand=True)
     tk.Label(
@@ -155,6 +174,7 @@ class SettingsWindow:
         self.window.title(f"{identity.name} - Settings")
         self.header.configure(text=identity.name.upper())
         set_window_icon(self.window, identity.icon)
+        claim_taskbar_entry(self.window, identity)
 
     def _build(self) -> None:
         body = tk.Frame(self.window, bg=BG, padx=28, pady=24)

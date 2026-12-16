@@ -5485,8 +5485,8 @@ Icon generation and the launcher identity (task 2):
   the launcher Settings window (not the Status Console Settings view, because
   `[brand]` is `config.toml`-only). The button runs the generator for the saved
   home on a worker thread at once, then reloads the launcher identity. It needs no
-  runtime-state gating: the runtime never reads `brand.png` or `brand.ico`, and
-  files are replaced atomically. A default brand answers "Default identity:
+  runtime-state gating: the runtime reads `brand.ico` only once, when it starts its
+  windows, never reads `brand.png`, and files are replaced atomically. A default brand answers "Default identity:
   nothing to generate" and deletes nothing. After a hand edit of `[brand]` the tray
   icon stays stale until the button or the CLI is used (accepted).
 - `launcher/identity.py` gives the launcher `LauncherIdentity(name, icon)` from the
@@ -5500,6 +5500,15 @@ Icon generation and the launcher identity (task 2):
   (`WindowsTray.set_identity`). Instance texts (tooltip, window titles and
   headers, "stopped unexpectedly") use the name; product and other-instance texts
   (About, "already running", the launcher-already-running dialog) keep "Jarvis".
+- The Status Console and touchstrip windows use the same identity icon, passed as
+  `webview.start(icon=...)`. pywebview documents it as GTK/QT only, but its 6.2.1
+  WinForms backend applies it; without it the taskbar shows the `python.exe` icon.
+  That icon reaches only the title bar: with the Microsoft Store Python the
+  taskbar groups every window under the Python package and shows its icon
+  (verified 2026-12-16 with two probe windows). `launcher/taskbar.py` therefore
+  gives the console, touchstrip and launcher windows their own app id and
+  relaunch icon, name and command through the window property store. The app id
+  is derived from the icon path, so two brands never share a taskbar button.
 
 Deployment integration (task 3):
 
