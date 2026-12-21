@@ -387,7 +387,7 @@ class VoiceGuideService:
                     emphasis_trusted=trusted,
                     voice_profile=request.voice_profile,
                     lead_in_ms=500,
-                    tail_ms=300,
+                    tail_ms=100,
                 ),
             )
 

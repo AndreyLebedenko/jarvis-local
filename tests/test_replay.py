@@ -669,7 +669,7 @@ def test_lead_in_and_underflow_per_sentence(rate, caplog):
             flags.output_underflow = not clips
             self._callback(silence, frames, None, flags)
             self._callback(speech, 120, None, flags)
-            tail = np.empty((rate * 3 // 10, 1), dtype="float32")
+            tail = np.empty((rate // 10, 1), dtype="float32")
             with pytest.raises(sd.CallbackStop):
                 self._callback(tail, len(tail), None, sd.CallbackFlags())
             clips.append((silence, speech, tail))
@@ -677,7 +677,7 @@ def test_lead_in_and_underflow_per_sentence(rate, caplog):
 
     wav = _wav_bytes(120, rate)
     player = ReplayPlayer(_tts_settings(), _WavEngine(wav), stream_factory=Stream)
-    reply = TextReply("First sentence. Second sentence.", lead_in_ms=500, tail_ms=300)
+    reply = TextReply("First sentence. Second sentence.", lead_in_ms=500, tail_ms=100)
     asyncio.run(_replay_and_wait(player, reply))
 
     assert len(clips) == 2
