@@ -34,7 +34,7 @@ import soundfile as sf
 from jarvis.audio.language_segments import text_language
 from jarvis.audio.speech_emphasis import strip_emphasis
 from jarvis.audio.speech_language import TtsLanguageMode, resolve_speech_language
-from jarvis.audio.tts import TtsEngine, new_speech_units
+from jarvis.audio.tts import SentenceBuffer, TtsEngine, new_speech_units
 from jarvis.audio.tts_mute import TtsMuteState
 from jarvis.core.config import TtsSettings, TtsVoiceProfile
 from jarvis.core.lifecycle import CharsetSpeechRouting, SpeechLanguage
@@ -43,6 +43,8 @@ from jarvis.journal.events import JournalEvent, JournalEventRef
 from jarvis.journal.store import JournalStore
 
 logger = logging.getLogger(__name__)
+
+_SENTENCE_PAUSE_MS = 150
 
 
 @dataclass(frozen=True)
@@ -550,7 +552,7 @@ class ReplayPlayer:
             for index, unit in enumerate(units[1:], start=1)
         )
         data = _pad_frames(
-            data, rate, item.lead_in_ms, 0 if following else item.tail_ms
+            data, rate, item.lead_in_ms, _tail_ms(item, units[0][0], not following)
         )
         await self._play_frames(data, rate, following)
 
@@ -560,7 +562,8 @@ class ReplayPlayer:
         wav = await self._synthesize(item, unit)
         data, source_rate = sf.read(io.BytesIO(wav), dtype="float32")
         data = _speech_frames(data, source_rate, rate)
-        return _pad_frames(data, rate, 0, item.tail_ms) if last else data
+        tail_ms = _tail_ms(item, unit[0], last)
+        return _pad_frames(data, rate, 0, tail_ms) if tail_ms else data
 
     def _read_voice_wav(self, path: Path) -> bytes | None:
         """Reads a voice turn's stored wav for direct playback, validating it
@@ -599,6 +602,14 @@ class ReplayPlayer:
             await playback.play_to_completion(following)
         finally:
             self._current_playback = None
+
+
+def _tail_ms(item: TextReply, text: str, last: bool) -> int:
+    if last:
+        return item.tail_ms
+    # Language switches also split speech units. Use the sentence buffer's
+    # punctuation and abbreviation rules with a trailing word boundary.
+    return _SENTENCE_PAUSE_MS if SentenceBuffer().feed(text + " ") else 0
 
 
 def _pad_frames(data: np.ndarray, rate: int, lead_ms: int, tail_ms: int) -> np.ndarray:

@@ -681,9 +681,12 @@ def test_one_stream_and_one_pair_of_guards_per_reply(rate, caplog):
         assert len(engine.seen) == 2
         assert run.pause()
         assert run.resume()
-        speech = np.empty((240, 1), dtype="float32")
-        stream._callback(speech, 240, None, flags)
-        np.testing.assert_array_equal(speech[:, 0], np.tile(expected, 2))
+        gap = np.zeros(rate * 150 // 1000, dtype="float32")
+        speech = np.empty((240 + len(gap), 1), dtype="float32")
+        stream._callback(speech, len(speech), None, flags)
+        np.testing.assert_array_equal(
+            speech[:, 0], np.concatenate((expected, gap, expected))
+        )
         tail = np.ones((rate // 10, 1), dtype="float32")
         with pytest.raises(sd.CallbackStop):
             stream._callback(tail, len(tail), None, None)
@@ -697,7 +700,17 @@ def test_one_stream_and_one_pair_of_guards_per_reply(rate, caplog):
     assert "count=2 first_frame=0" in caplog.text
 
 
-async def test_bilingual_reply_keeps_one_rate_across_three_buffers():
+@pytest.mark.parametrize(
+    ("text", "first_gap", "second_gap"),
+    [
+        ("Hello. Привет. Goodbye.", 7200, 7200),
+        ("Hello! Привет? Goodbye.", 7200, 7200),
+        ("Hello, привет, goodbye.", 0, 0),
+    ],
+)
+async def test_bilingual_reply_keeps_one_rate_across_three_buffers(
+    text, first_gap, second_gap
+):
     streams = []
     seen = []
 
@@ -713,11 +726,11 @@ async def test_bilingual_reply_keeps_one_rate_across_three_buffers():
         return streams[-1]
 
     player = ReplayPlayer(_tts_settings(), Engine(), stream_factory=factory)
-    run = _start(player, "Hello. Привет. Goodbye.")
+    run = _start(player, text)
     stream = await _first_stream(streams)
     await asyncio.sleep(0)
     assert seen == ["en", "ru"]
-    stream.pump(24000 + 479)
+    stream.pump(24000 + 479 + first_gap)
     await asyncio.sleep(0)
     assert len(seen) == 2
     stream.pump(2)
@@ -726,7 +739,7 @@ async def test_bilingual_reply_keeps_one_rate_across_three_buffers():
             break
         await asyncio.sleep(0)
     assert len(seen) == 3
-    stream.pump(479 + 480 + 4799)
+    stream.pump(479 + second_gap + 480 + 4799)
     assert stream.running
     stream.pump(1)
     await _ended(run)
@@ -751,7 +764,7 @@ async def test_prefetch_failure_drains_current_speech_and_reports_error():
     run = _start(player, "First. Second.")
     stream = await _first_stream(streams)
     await asyncio.sleep(0)
-    stream.pump(8119)
+    stream.pump(8119 + 2400)
     assert stream.running
     stream.pump(2)
     with pytest.raises(ValueError, match="bad synthesis"):
@@ -792,7 +805,7 @@ async def test_stop_during_second_synthesis_releases_the_device(device_stop):
     stream = await _first_stream(streams)
     await asyncio.wait_for(started.wait(), timeout=2)
     assert lock.locked()
-    stream.pump(8120)
+    stream.pump(8120 + 2400)
     gap = np.ones((64, 1), dtype="float32")
     stream._callback(gap, len(gap), None, None)
     assert not gap.any()
