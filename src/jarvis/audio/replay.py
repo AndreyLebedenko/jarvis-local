@@ -146,8 +146,8 @@ FrameLoader = Callable[[], Awaitable[np.ndarray]]
 
 class PausablePlayback:
     """One output stream per reply. The audio thread consumes one PCM
-    buffer at a time and emits silence while the event loop prepares the
-    next buffer. Only the final buffer requests a PortAudio drain.
+    buffer at a time. The event loop fills one lookahead slot, then waits
+    until the callback takes it before starting any more synthesis.
     """
 
     def __init__(
@@ -160,7 +160,8 @@ class PausablePlayback:
         self._frames: np.ndarray | None = frames
         self._offset = 0
         self._last = True
-        self._drained = asyncio.Event()
+        self._pending: tuple[np.ndarray, bool] | None = None
+        self._taken = asyncio.Event()
         self._samplerate = int(samplerate)
         self._channels = 1 if frames.ndim == 1 else int(frames.shape[1])
         self._lock = playback_lock
@@ -191,15 +192,10 @@ class PausablePlayback:
             )
             self._stream.start()
             try:
-                for index, load in enumerate(following, start=1):
-                    await self._drained.wait()
-                    if self._finished.is_set():
-                        return
-                    self._drained.clear()
-                    data = await load()
-                    self._last = index == len(following)
-                    self._frames = data
-                await self._finished.wait()
+                if following:
+                    await self._play_with_lookahead(following)
+                else:
+                    await self._finished.wait()
             finally:
                 self._stream.close()
                 self._stream = None
@@ -210,6 +206,30 @@ class PausablePlayback:
                         self._first_underflow_frame,
                         self._samplerate,
                     )
+
+    async def _play_with_lookahead(self, following: tuple[FrameLoader, ...]) -> None:
+        producer = asyncio.create_task(self._prefetch(following))
+        try:
+            await self._finished.wait()
+            if producer.done():
+                producer.result()
+        finally:
+            producer.cancel()
+            await asyncio.gather(producer, return_exceptions=True)
+
+    async def _prefetch(self, following: tuple[FrameLoader, ...]) -> None:
+        for index, load in enumerate(following, start=1):
+            try:
+                data = await load()
+            except Exception:
+                # Drain the current sentence before reporting a synthesis error.
+                self._pending = (np.empty(0, dtype="float32"), True)
+                raise
+            last = index == len(following)
+            self._pending = (data, last)
+            if not last:
+                await self._taken.wait()
+                self._taken.clear()
 
     def pause(self) -> None:
         if self._stream is not None and not self._paused and not self._stopped:
@@ -238,47 +258,57 @@ class PausablePlayback:
             if not self._underflows:
                 self._first_underflow_frame = self._pos
             self._underflows += 1
-        data = self._frames
         if self._stopped:
             raise sd.CallbackStop
-        if data is None:
-            outdata.fill(0)
-            return
-        take = min(frames, len(data) - self._offset)
-        chunk = data[self._offset : self._offset + take]
-        if self._channels == 1:
-            outdata[:take, 0] = chunk
-        else:
-            outdata[:take] = chunk
-        if take < frames:
-            outdata[take:] = 0
-        self._pos += take
-        self._offset += take
-        if self._offset == len(data):
-            if self._last:
+        written = 0
+        while written < frames:
+            if self._frames is None and not self._advance():
+                outdata[written:] = 0
+                return
+            written += self._copy_frames(outdata[written:], frames - written)
+            if self._frames is None and self._last:
+                outdata[written:] = 0
                 raise sd.CallbackStop
+
+    def _advance(self) -> bool:
+        pending = self._pending
+        if pending is None:
+            return False
+        self._frames, self._last = pending
+        self._pending = None
+        if not self._last:
+            assert self._loop is not None
+            self._loop.call_soon_threadsafe(self._taken.set)
+        return True
+
+    def _copy_frames(self, outdata: np.ndarray, frames: int) -> int:
+        data = self._frames
+        assert data is not None
+        take = min(frames, len(data) - self._offset)
+        if take:
+            chunk = data[self._offset : self._offset + take]
+            if self._channels == 1:
+                outdata[:take, 0] = chunk
+            else:
+                outdata[:take] = chunk
+            self._pos += take
+            self._offset += take
+        if self._offset == len(data):
             self._frames = None
             self._offset = 0
-            assert self._loop is not None
-            self._loop.call_soon_threadsafe(self._drained.set)
+        return take
 
     def _on_finished(self) -> None:
-        # A pause can also happen during the silent gap between buffers.
-        data = self._frames
         if (
             self._paused
             and not self._stopped
-            and (data is None or self._offset < len(data))
+            and (self._frames is not None or not self._last)
         ):
             return
         if self._loop is not None:
-            self._loop.call_soon_threadsafe(self._finish)
+            self._loop.call_soon_threadsafe(self._finished.set)
         else:
-            self._finish()
-
-    def _finish(self) -> None:
-        self._finished.set()
-        self._drained.set()
+            self._finished.set()
 
 
 class ReplayRun:

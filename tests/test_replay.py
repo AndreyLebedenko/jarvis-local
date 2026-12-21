@@ -677,20 +677,13 @@ def test_one_stream_and_one_pair_of_guards_per_reply(rate, caplog):
         flags.output_underflow = True
         stream._callback(silence, len(silence), None, flags)
         assert not silence.any()
-        speech = np.empty((120, 1), dtype="float32")
-        stream._callback(speech, 120, None, flags)
-        np.testing.assert_array_equal(speech[:, 0], expected)
-        assert len(engine.seen) == 1
-        gap = np.ones((64, 1), dtype="float32")
-        stream._callback(gap, len(gap), None, None)
-        assert not gap.any()
-        assert run.pause()
-        await asyncio.sleep(0)
         await asyncio.sleep(0)
         assert len(engine.seen) == 2
+        assert run.pause()
         assert run.resume()
-        stream._callback(speech, 120, None, None)
-        np.testing.assert_array_equal(speech[:, 0], expected)
+        speech = np.empty((240, 1), dtype="float32")
+        stream._callback(speech, 240, None, flags)
+        np.testing.assert_array_equal(speech[:, 0], np.tile(expected, 2))
         tail = np.ones((rate // 10, 1), dtype="float32")
         with pytest.raises(sd.CallbackStop):
             stream._callback(tail, len(tail), None, None)
@@ -722,19 +715,48 @@ async def test_bilingual_reply_keeps_one_rate_across_three_buffers():
     player = ReplayPlayer(_tts_settings(), Engine(), stream_factory=factory)
     run = _start(player, "Hello. Привет. Goodbye.")
     stream = await _first_stream(streams)
-    stream.pump(24000 + 480)
-    for count in (2, 3):
-        for _ in range(100):
-            if len(seen) == count:
-                break
-            await asyncio.sleep(0)
-        assert len(seen) == count
-        stream.pump(480)
-        assert stream.running
-    stream.pump(4800)
+    await asyncio.sleep(0)
+    assert seen == ["en", "ru"]
+    stream.pump(24000 + 479)
+    await asyncio.sleep(0)
+    assert len(seen) == 2
+    stream.pump(2)
+    for _ in range(100):
+        if len(seen) == 3:
+            break
+        await asyncio.sleep(0)
+    assert len(seen) == 3
+    stream.pump(479 + 480 + 4799)
+    assert stream.running
+    stream.pump(1)
     await _ended(run)
     assert seen == ["en", "ru", "en"]
     assert len(streams) == 1
+
+
+async def test_prefetch_failure_drains_current_speech_and_reports_error():
+    streams = []
+
+    class Engine:
+        async def synthesize(self, text, language):
+            if text == "Second.":
+                raise ValueError("bad synthesis")
+            return _wav_bytes(120)
+
+    def factory(sr, ch, cb, fin):
+        streams.append(_FakeStream(sr, ch, cb, fin))
+        return streams[-1]
+
+    player = ReplayPlayer(_tts_settings(), Engine(), stream_factory=factory)
+    run = _start(player, "First. Second.")
+    stream = await _first_stream(streams)
+    await asyncio.sleep(0)
+    stream.pump(8119)
+    assert stream.running
+    stream.pump(2)
+    with pytest.raises(ValueError, match="bad synthesis"):
+        await _ended(run)
+    assert not stream.running
 
 
 async def test_device_stop_before_first_boundary_does_not_wait_for_more_text():
@@ -746,7 +768,8 @@ async def test_device_stop_before_first_boundary_does_not_wait_for_more_text():
     assert len(created) == 1
 
 
-async def test_cancel_during_second_synthesis_releases_the_device():
+@pytest.mark.parametrize("device_stop", [True, False])
+async def test_stop_during_second_synthesis_releases_the_device(device_stop):
     started = asyncio.Event()
     streams = []
 
@@ -767,10 +790,18 @@ async def test_cancel_during_second_synthesis_releases_the_device():
     )
     run = _start(player, "First. Second.")
     stream = await _first_stream(streams)
-    stream.pump(8120)
     await asyncio.wait_for(started.wait(), timeout=2)
     assert lock.locked()
-    assert run.cancel()
+    stream.pump(8120)
+    gap = np.ones((64, 1), dtype="float32")
+    stream._callback(gap, len(gap), None, None)
+    assert not gap.any()
+    assert run.pause()
+    assert run.resume()
+    if device_stop:
+        stream.stop()
+    else:
+        assert run.cancel()
     await _ended(run)
     assert not lock.locked()
     assert not stream.running
