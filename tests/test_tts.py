@@ -178,6 +178,26 @@ def test_package_silero_model_receives_route_synthesis_parameters():
     ]
 
 
+def test_xenia_rate_preserves_emphasis_and_escapes_literal_markup():
+    model = Mock()
+    route = SileroTtsSettings(model="v5_6_ru", speaker="xenia", put_yo=True)
+    adapter = _PackageSileroModel(model, route)
+    adapter.synthesize("*Текст* & <break/>")
+    model.apply_tts.assert_called_once_with(
+        ssml_text=(
+            '<speak><prosody rate="105%">*Текст* &amp; &lt;break/&gt;</prosody></speak>'
+        ),
+        speaker="xenia",
+        sample_rate=48000,
+        put_yo=True,
+    )
+    model.reset_mock()
+    adapter.synthesize("Текст", speaker="kseniya")
+    model.apply_tts.assert_called_once_with(
+        text="Текст", speaker="kseniya", sample_rate=48000, put_yo=True
+    )
+
+
 def test_jit_silero_model_rejects_incompatible_sample_rate():
     with pytest.raises(ValueError, match="requires sample_rate 16000"):
         _JitSileroModel(
@@ -567,6 +587,14 @@ async def test_silero_v5_6_route_synthesizes_only_with_cached_weights(
     await engine.synthesize("Привет!", "ru")
 
     silero_module.silero_tts.assert_called_once_with(language="ru", speaker="v5_6_ru")
+    first, xenia, last = model.apply_tts.call_args_list
+    assert first == last
+    assert first.kwargs["text"] == "Привет!"
+    assert "ssml_text" not in first.kwargs
+    assert "text" not in xenia.kwargs
+    assert xenia.kwargs["ssml_text"] == (
+        '<speak><prosody rate="105%">Привет!</prosody></speak>'
+    )
     assert [call.kwargs["speaker"] for call in model.apply_tts.call_args_list] == [
         "eugene",
         "xenia",

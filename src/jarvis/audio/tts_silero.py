@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
+from xml.sax.saxutils import escape
 
 import torch
 from num2words import num2words
@@ -188,11 +189,14 @@ class PackageSileroModel:
         self._route = route
 
     def synthesize(self, text: str, *, speaker: str | None = None):
-        kwargs = {
-            "text": text,
-            "speaker": self._route.speaker if speaker is None else speaker,
-            "sample_rate": self._route.sample_rate,
-        }
+        selected = self._route.speaker if speaker is None else speaker
+        kwargs = {"speaker": selected, "sample_rate": self._route.sample_rate}
+        if self._route.model == "v5_6_ru" and selected == "xenia":
+            kwargs["ssml_text"] = (
+                f'<speak><prosody rate="105%">{escape(text)}</prosody></speak>'
+            )
+        else:
+            kwargs["text"] = text
         if self._route.put_accent is not None:
             kwargs["put_accent"] = self._route.put_accent
         if self._route.put_yo is not None:
