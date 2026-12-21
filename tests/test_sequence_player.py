@@ -239,10 +239,6 @@ def test_play_from_emits_progress_ref_as_each_reply_begins(tmp_path):
 
 
 def test_play_from_progress_ref_precedes_that_reply_audio(tmp_path):
-    engine = _FakeEngine()
-    play = _RecordingPlay()
-    player = ReplayPlayer(TtsSettings(), engine, play=play)
-    sequence = SequencePlayer(_mixed_store(tmp_path), player, TtsLanguageMode.DYNAMIC)
     trace: list[str] = []
 
     async def on_segment(reference: JournalEventRef) -> None:
@@ -252,7 +248,8 @@ def test_play_from_progress_ref_precedes_that_reply_audio(tmp_path):
         async def __call__(self, audio: bytes) -> None:
             trace.append(f"play:{audio.decode()}")
 
-    player._play = _TracingPlay()
+    player = ReplayPlayer(TtsSettings(), _FakeEngine(), play=_TracingPlay())
+    sequence = SequencePlayer(_mixed_store(tmp_path), player, TtsLanguageMode.DYNAMIC)
 
     async def scenario() -> None:
         await sequence.play_from(JournalEventRef(_SESSION, 0), on_segment=on_segment)

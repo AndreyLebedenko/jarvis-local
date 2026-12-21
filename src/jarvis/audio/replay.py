@@ -53,6 +53,8 @@ class TextReply:
     speech_language: SpeechLanguage = field(default_factory=CharsetSpeechRouting)
     emphasis_trusted: bool = False
     voice_profile: TtsVoiceProfile | None = None
+    lead_in_ms: int = 0
+    tail_ms: int = 0
 
 
 @dataclass(frozen=True)
@@ -165,6 +167,8 @@ class PausablePlayback:
         self._pos = 0
         self._paused = False
         self._stopped = False
+        self._underflows = 0
+        self._first_underflow_frame = 0
         self._stream: _OutputStream | None = None
         self._finished = asyncio.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -189,6 +193,13 @@ class PausablePlayback:
             finally:
                 self._stream.close()
                 self._stream = None
+                if self._underflows:
+                    logger.warning(
+                        "Playback output_underflow count=%d first_frame=%d rate=%d",
+                        self._underflows,
+                        self._first_underflow_frame,
+                        self._samplerate,
+                    )
 
     def pause(self) -> None:
         if self._stream is not None and not self._paused and not self._stopped:
@@ -206,7 +217,17 @@ class PausablePlayback:
             self._stream.abort()
         self._on_finished()
 
-    def _callback(self, outdata: np.ndarray, frames: int, *_: object) -> None:
+    def _callback(
+        self,
+        outdata: np.ndarray,
+        frames: int,
+        _time: object,
+        status: sd.CallbackFlags | None,
+    ) -> None:
+        if status is not None and status.output_underflow:
+            if not self._underflows:
+                self._first_underflow_frame = self._pos
+            self._underflows += 1
         remaining = len(self._frames) - self._pos
         if self._stopped or remaining <= 0:
             raise sd.CallbackStop
@@ -313,7 +334,7 @@ class ReplayPlayer:
         self._engine = engine
         self._playback_lock = playback_lock or asyncio.Lock()
         self._mute_state = mute_state
-        self._play = play or self._default_play
+        self._custom_play = play
         self._stream_factory = stream_factory
         self._current_playback: PausablePlayback | None = None
         self._task: asyncio.Task | None = None
@@ -463,7 +484,7 @@ class ReplayPlayer:
                     audio = await self._engine.synthesize(
                         text, language, speaker=speaker
                     )
-                await self._play(audio)
+                await self._play(audio, item.lead_in_ms, item.tail_ms)
 
     def _read_voice_wav(self, path: Path) -> bytes | None:
         """Reads a voice turn's stored wav for direct playback, validating it
@@ -484,8 +505,18 @@ class ReplayPlayer:
         units.extend(buffer.flush())
         return units
 
-    async def _default_play(self, wav_bytes: bytes) -> None:
+    async def _play(
+        self, wav_bytes: bytes, lead_in_ms: int = 0, tail_ms: int = 0
+    ) -> None:
+        if self._custom_play is not None:
+            await self._custom_play(wav_bytes)
+            return
         data, sample_rate = sf.read(io.BytesIO(wav_bytes), dtype="float32")
+        if lead_in_ms or tail_ms:
+            before = round(sample_rate * lead_in_ms / 1000)
+            after = round(sample_rate * tail_ms / 1000)
+            padding = [(before, after)] + [(0, 0)] * (data.ndim - 1)
+            data = np.pad(data, padding)
         playback = PausablePlayback(
             data, sample_rate, self._playback_lock, stream_factory=self._stream_factory
         )

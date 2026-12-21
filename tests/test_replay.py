@@ -656,6 +656,40 @@ def test_pause_and_resume_are_noops_when_idle():
     assert player.resume() is False
 
 
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_lead_in_and_underflow_per_sentence(rate, caplog):
+    clips = []
+
+    class Stream(_FakeStream):
+        def start(self):
+            frames = rate // 2
+            silence = np.empty((frames, 1), dtype="float32")
+            speech = np.empty((120, 1), dtype="float32")
+            flags = sd.CallbackFlags()
+            flags.output_underflow = not clips
+            self._callback(silence, frames, None, flags)
+            self._callback(speech, 120, None, flags)
+            tail = np.empty((rate * 3 // 10, 1), dtype="float32")
+            with pytest.raises(sd.CallbackStop):
+                self._callback(tail, len(tail), None, sd.CallbackFlags())
+            clips.append((silence, speech, tail))
+            self._finished()
+
+    wav = _wav_bytes(120, rate)
+    player = ReplayPlayer(_tts_settings(), _WavEngine(wav), stream_factory=Stream)
+    reply = TextReply("First sentence. Second sentence.", lead_in_ms=500, tail_ms=300)
+    asyncio.run(_replay_and_wait(player, reply))
+
+    assert len(clips) == 2
+    expected, _ = sf.read(io.BytesIO(wav), dtype="float32")
+    for silence, speech, tail in clips:
+        assert not tail.any()
+        assert not silence.any()
+        np.testing.assert_array_equal(speech[:, 0], expected)
+    assert caplog.text.count("output_underflow") == 1
+    assert "count=2 first_frame=0" in caplog.text
+
+
 def test_pause_resume_suspend_and_continue_the_default_playback():
     async def scenario() -> bool:
         created: list[_FakeStream] = []
