@@ -657,37 +657,123 @@ def test_pause_and_resume_are_noops_when_idle():
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])
-def test_lead_in_and_underflow_per_sentence(rate, caplog):
-    clips = []
-
-    class Stream(_FakeStream):
-        def start(self):
-            frames = rate // 2
-            silence = np.empty((frames, 1), dtype="float32")
-            speech = np.empty((120, 1), dtype="float32")
-            flags = sd.CallbackFlags()
-            flags.output_underflow = not clips
-            self._callback(silence, frames, None, flags)
-            self._callback(speech, 120, None, flags)
-            tail = np.empty((rate // 10, 1), dtype="float32")
-            with pytest.raises(sd.CallbackStop):
-                self._callback(tail, len(tail), None, sd.CallbackFlags())
-            clips.append((silence, speech, tail))
-            self._finished()
-
+def test_one_stream_and_one_pair_of_guards_per_reply(rate, caplog):
+    streams = []
     wav = _wav_bytes(120, rate)
-    player = ReplayPlayer(_tts_settings(), _WavEngine(wav), stream_factory=Stream)
-    reply = TextReply("First sentence. Second sentence.")
-    asyncio.run(_replay_and_wait(player, reply))
-
-    assert len(clips) == 2
     expected, _ = sf.read(io.BytesIO(wav), dtype="float32")
-    for silence, speech, tail in clips:
-        assert not tail.any()
+    engine = _WavEngine(wav)
+
+    def factory(sr, ch, cb, fin):
+        assert sr == rate
+        streams.append(_FakeStream(sr, ch, cb, fin))
+        return streams[-1]
+
+    async def scenario():
+        player = ReplayPlayer(_tts_settings(), engine, stream_factory=factory)
+        run = _start(player, "First sentence. Second sentence.")
+        stream = await _first_stream(streams)
+        silence = np.ones((rate // 2, 1), dtype="float32")
+        flags = sd.CallbackFlags()
+        flags.output_underflow = True
+        stream._callback(silence, len(silence), None, flags)
         assert not silence.any()
+        speech = np.empty((120, 1), dtype="float32")
+        stream._callback(speech, 120, None, flags)
         np.testing.assert_array_equal(speech[:, 0], expected)
+        assert len(engine.seen) == 1
+        gap = np.ones((64, 1), dtype="float32")
+        stream._callback(gap, len(gap), None, None)
+        assert not gap.any()
+        assert run.pause()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert len(engine.seen) == 2
+        assert run.resume()
+        stream._callback(speech, 120, None, None)
+        np.testing.assert_array_equal(speech[:, 0], expected)
+        tail = np.ones((rate // 10, 1), dtype="float32")
+        with pytest.raises(sd.CallbackStop):
+            stream._callback(tail, len(tail), None, None)
+        stream._finished()
+        await _ended(run)
+        assert not tail.any()
+        assert len(streams) == 1
+
+    asyncio.run(scenario())
     assert caplog.text.count("output_underflow") == 1
     assert "count=2 first_frame=0" in caplog.text
+
+
+async def test_bilingual_reply_keeps_one_rate_across_three_buffers():
+    streams = []
+    seen = []
+
+    class Engine:
+        async def synthesize(self, text, language):
+            seen.append(language)
+            rate = 16000 if language == "en" else 48000
+            return _wav_bytes(rate // 100, rate)
+
+    def factory(sr, ch, cb, fin):
+        assert sr == 48000
+        streams.append(_FakeStream(sr, ch, cb, fin))
+        return streams[-1]
+
+    player = ReplayPlayer(_tts_settings(), Engine(), stream_factory=factory)
+    run = _start(player, "Hello. Привет. Goodbye.")
+    stream = await _first_stream(streams)
+    stream.pump(24000 + 480)
+    for count in (2, 3):
+        for _ in range(100):
+            if len(seen) == count:
+                break
+            await asyncio.sleep(0)
+        assert len(seen) == count
+        stream.pump(480)
+        assert stream.running
+    stream.pump(4800)
+    await _ended(run)
+    assert seen == ["en", "ru", "en"]
+    assert len(streams) == 1
+
+
+async def test_device_stop_before_first_boundary_does_not_wait_for_more_text():
+    player, created = _stream_player()
+    run = _start(player, "First. Second.")
+    stream = await _first_stream(created)
+    stream.stop()
+    await _ended(run)
+    assert len(created) == 1
+
+
+async def test_cancel_during_second_synthesis_releases_the_device():
+    started = asyncio.Event()
+    streams = []
+
+    class Engine:
+        async def synthesize(self, text, language):
+            if text == "Second.":
+                started.set()
+                await asyncio.Event().wait()
+            return _wav_bytes(120)
+
+    def factory(sr, ch, cb, fin):
+        streams.append(_FakeStream(sr, ch, cb, fin))
+        return streams[-1]
+
+    lock = asyncio.Lock()
+    player = ReplayPlayer(
+        _tts_settings(), Engine(), playback_lock=lock, stream_factory=factory
+    )
+    run = _start(player, "First. Second.")
+    stream = await _first_stream(streams)
+    stream.pump(8120)
+    await asyncio.wait_for(started.wait(), timeout=2)
+    assert lock.locked()
+    assert run.cancel()
+    await _ended(run)
+    assert not lock.locked()
+    assert not stream.running
 
 
 def test_pause_resume_suspend_and_continue_the_default_playback():

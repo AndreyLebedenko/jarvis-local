@@ -23,6 +23,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import Enum
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
@@ -140,17 +141,14 @@ def _default_stream_factory(
     )
 
 
-class PausablePlayback:
-    """A single clip of float32 frames played through a callback OutputStream
-    with a preserved playback-position marker, so it can pause (suspend at the
-    current frame) and resume (continue from it). Source-agnostic: the frames
-    may be synthesized PCM (an assistant reply) or a decoded .wav (a voice user
-    turn), and pause/resume behave identically for both (story-v1.8.3 task 1).
+FrameLoader = Callable[[], Awaitable[np.ndarray]]
 
-    PortAudio invokes the stream callback on its own thread; the finished
-    callback also fires when the stream is merely stopped for a pause, so a
-    pause-induced stop is distinguished from a real end by the position marker
-    (only pos >= len, or an explicit stop(), is a real finish)."""
+
+class PausablePlayback:
+    """One output stream per reply. The audio thread consumes one PCM
+    buffer at a time and emits silence while the event loop prepares the
+    next buffer. Only the final buffer requests a PortAudio drain.
+    """
 
     def __init__(
         self,
@@ -159,7 +157,10 @@ class PausablePlayback:
         playback_lock: asyncio.Lock,
         stream_factory: StreamFactory | None = None,
     ) -> None:
-        self._frames = frames
+        self._frames: np.ndarray | None = frames
+        self._offset = 0
+        self._last = True
+        self._drained = asyncio.Event()
         self._samplerate = int(samplerate)
         self._channels = 1 if frames.ndim == 1 else int(frames.shape[1])
         self._lock = playback_lock
@@ -181,7 +182,8 @@ class PausablePlayback:
     def is_paused(self) -> bool:
         return self._paused
 
-    async def play_to_completion(self) -> None:
+    async def play_to_completion(self, following: tuple[FrameLoader, ...] = ()) -> None:
+        self._last = not following
         self._loop = asyncio.get_running_loop()
         async with self._lock:
             self._stream = self._stream_factory(
@@ -189,6 +191,14 @@ class PausablePlayback:
             )
             self._stream.start()
             try:
+                for index, load in enumerate(following, start=1):
+                    await self._drained.wait()
+                    if self._finished.is_set():
+                        return
+                    self._drained.clear()
+                    data = await load()
+                    self._last = index == len(following)
+                    self._frames = data
                 await self._finished.wait()
             finally:
                 self._stream.close()
@@ -228,11 +238,14 @@ class PausablePlayback:
             if not self._underflows:
                 self._first_underflow_frame = self._pos
             self._underflows += 1
-        remaining = len(self._frames) - self._pos
-        if self._stopped or remaining <= 0:
+        data = self._frames
+        if self._stopped:
             raise sd.CallbackStop
-        take = min(frames, remaining)
-        chunk = self._frames[self._pos : self._pos + take]
+        if data is None:
+            outdata.fill(0)
+            return
+        take = min(frames, len(data) - self._offset)
+        chunk = data[self._offset : self._offset + take]
         if self._channels == 1:
             outdata[:take, 0] = chunk
         else:
@@ -240,24 +253,32 @@ class PausablePlayback:
         if take < frames:
             outdata[take:] = 0
         self._pos += take
-        if self._pos >= len(self._frames):
-            raise sd.CallbackStop
+        self._offset += take
+        if self._offset == len(data):
+            if self._last:
+                raise sd.CallbackStop
+            self._frames = None
+            self._offset = 0
+            assert self._loop is not None
+            self._loop.call_soon_threadsafe(self._drained.set)
 
     def _on_finished(self) -> None:
-        # PortAudio calls this whenever the stream stops. Only a deliberate
-        # pause (pause() sets _paused before stopping) keeps the clip open to
-        # resume from the marker; every other stop - reaching the end, an
-        # explicit stop(), or an unexpected device/callback stop mid-clip -
-        # completes it. Keying this on _paused rather than the position marker
-        # is load-bearing: an early device stop leaves pos < len yet is not a
-        # pause, and treating it as one would wait forever for a finish that
-        # never comes, hanging the whole sequence on that segment.
-        if self._paused and not self._stopped and self._pos < len(self._frames):
+        # A pause can also happen during the silent gap between buffers.
+        data = self._frames
+        if (
+            self._paused
+            and not self._stopped
+            and (data is None or self._offset < len(data))
+        ):
             return
         if self._loop is not None:
-            self._loop.call_soon_threadsafe(self._finished.set)
+            self._loop.call_soon_threadsafe(self._finish)
         else:
-            self._finished.set()
+            self._finish()
+
+    def _finish(self) -> None:
+        self._finished.set()
+        self._drained.set()
 
 
 class ReplayRun:
@@ -472,19 +493,44 @@ class ReplayPlayer:
                 continue
             if on_reply_start is not None:
                 await on_reply_start(index)
-            for text, language in units:
-                speaker = (
-                    item.voice_profile.speakers.get(language)
-                    if item.voice_profile is not None
-                    else None
-                )
-                if speaker is None:
-                    audio = await self._engine.synthesize(text, language)
-                else:
-                    audio = await self._engine.synthesize(
-                        text, language, speaker=speaker
-                    )
-                await self._play(audio, item.lead_in_ms, item.tail_ms)
+            await self._play_reply(item, units)
+
+    async def _synthesize(self, item: TextReply, unit: tuple[str, str]) -> bytes:
+        text, language = unit
+        profile = item.voice_profile
+        speaker = profile.speakers.get(language) if profile else None
+        if speaker is None:
+            return await self._engine.synthesize(text, language)
+        return await self._engine.synthesize(text, language, speaker=speaker)
+
+    async def _play_reply(self, item: TextReply, units: list[tuple[str, str]]) -> None:
+        if self._custom_play is not None:
+            for unit in units:
+                await self._custom_play(await self._synthesize(item, unit))
+            return
+        wav = await self._synthesize(item, units[0])
+        data, rate = sf.read(io.BytesIO(wav), dtype="float32")
+        if len({language for _, language in units}) > 1:
+            # A bilingual reply may switch between Piper and Silero.
+            rate_out = 48000
+            data = _speech_frames(data, rate, rate_out)
+            rate = rate_out
+        following = tuple(
+            partial(self._next_frames, item, unit, rate, index == len(units) - 1)
+            for index, unit in enumerate(units[1:], start=1)
+        )
+        data = _pad_frames(
+            data, rate, item.lead_in_ms, 0 if following else item.tail_ms
+        )
+        await self._play_frames(data, rate, following)
+
+    async def _next_frames(
+        self, item: TextReply, unit: tuple[str, str], rate: int, last: bool
+    ) -> np.ndarray:
+        wav = await self._synthesize(item, unit)
+        data, source_rate = sf.read(io.BytesIO(wav), dtype="float32")
+        data = _speech_frames(data, source_rate, rate)
+        return _pad_frames(data, rate, 0, item.tail_ms) if last else data
 
     def _read_voice_wav(self, path: Path) -> bytes | None:
         """Reads a voice turn's stored wav for direct playback, validating it
@@ -505,26 +551,40 @@ class ReplayPlayer:
         units.extend(buffer.flush())
         return units
 
-    async def _play(
-        self, wav_bytes: bytes, lead_in_ms: int = 0, tail_ms: int = 0
-    ) -> None:
+    async def _play(self, wav_bytes: bytes) -> None:
         if self._custom_play is not None:
             await self._custom_play(wav_bytes)
             return
         data, sample_rate = sf.read(io.BytesIO(wav_bytes), dtype="float32")
-        if lead_in_ms or tail_ms:
-            before = round(sample_rate * lead_in_ms / 1000)
-            after = round(sample_rate * tail_ms / 1000)
-            padding = [(before, after)] + [(0, 0)] * (data.ndim - 1)
-            data = np.pad(data, padding)
+        await self._play_frames(data, sample_rate, ())
+
+    async def _play_frames(
+        self, data: np.ndarray, sample_rate: int, following: tuple[FrameLoader, ...]
+    ) -> None:
         playback = PausablePlayback(
             data, sample_rate, self._playback_lock, stream_factory=self._stream_factory
         )
         self._current_playback = playback
         try:
-            await playback.play_to_completion()
+            await playback.play_to_completion(following)
         finally:
             self._current_playback = None
+
+
+def _pad_frames(data: np.ndarray, rate: int, lead_ms: int, tail_ms: int) -> np.ndarray:
+    before = round(rate * lead_ms / 1000)
+    after = round(rate * tail_ms / 1000)
+    return np.pad(data, [(before, after)] + [(0, 0)] * (data.ndim - 1))
+
+
+def _speech_frames(data: np.ndarray, source_rate: int, rate: int) -> np.ndarray:
+    if source_rate == rate:
+        return data
+    import torch
+    import torchaudio
+
+    samples = torch.from_numpy(data.T)
+    return torchaudio.functional.resample(samples, source_rate, rate).numpy().T
 
 
 class SequencePlayer:
