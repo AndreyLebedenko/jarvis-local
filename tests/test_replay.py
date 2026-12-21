@@ -677,7 +677,7 @@ def test_lead_in_and_underflow_per_sentence(rate, caplog):
 
     wav = _wav_bytes(120, rate)
     player = ReplayPlayer(_tts_settings(), _WavEngine(wav), stream_factory=Stream)
-    reply = TextReply("First sentence. Second sentence.", lead_in_ms=500, tail_ms=100)
+    reply = TextReply("First sentence. Second sentence.")
     asyncio.run(_replay_and_wait(player, reply))
 
     assert len(clips) == 2
@@ -713,7 +713,7 @@ def test_pause_resume_suspend_and_continue_the_default_playback():
         stream.pump(40)  # ignored while paused
         assert player.resume() is True
         assert player.is_paused is False
-        stream.pump(200)  # drains to the end
+        stream.pump(16_000)  # drains to the end
         await player.wait_for_pending()
         return player.is_paused
 
@@ -769,10 +769,14 @@ def test_replay_items_advances_from_a_voice_wav_to_the_next_reply(tmp_path):
         await player.replay_items([VoiceReply(wav_file), TextReply("Second one.")])
         while not created:
             await asyncio.sleep(0)
-        created[0].pump(1000)  # drain the voice wav to completion
+        created[0].pump(120)
+        assert not created[0].running  # Recording ends at its original frame count.
         while len(created) < 2:
             await asyncio.sleep(0)
-        created[1].pump(1000)  # drain the assistant reply
+        created[1].pump(120)
+        assert created[1].running
+        created[1].pump(9600)  # 600 ms of added silence at 16 kHz
+        assert not created[1].running
         await player.wait_for_pending()
         return len(created)
 
@@ -888,7 +892,7 @@ def test_a_run_pauses_and_resumes_its_own_playback():
         paused = run.pause()
         paused_state = player.is_paused
         resumed = run.resume()
-        stream.pump(200)
+        stream.pump(16_000)
         await _ended(run)
         return paused, paused_state, resumed, player.is_paused
 
@@ -899,14 +903,14 @@ def test_pausing_a_finished_run_leaves_a_newer_run_playing():
     async def scenario() -> tuple[bool, bool]:
         player, created = _stream_player()
         first = _start(player, "First one.")
-        (await _first_stream(created)).pump(1000)
+        (await _first_stream(created)).pump(16_000)
         await _ended(first)
         created.clear()
         second = _start(player, "Second one.")
         stream = await _first_stream(created)
         paused = first.pause()
         still_playing = not player.is_paused
-        stream.pump(1000)
+        stream.pump(16_000)
         await _ended(second)
         return paused, still_playing
 
@@ -917,7 +921,7 @@ def test_resuming_a_finished_run_leaves_a_newer_paused_run_paused():
     async def scenario() -> tuple[bool, bool]:
         player, created = _stream_player()
         first = _start(player, "First one.")
-        (await _first_stream(created)).pump(1000)
+        (await _first_stream(created)).pump(16_000)
         await _ended(first)
         created.clear()
         second = _start(player, "Second one.")
@@ -926,7 +930,7 @@ def test_resuming_a_finished_run_leaves_a_newer_paused_run_paused():
         resumed = first.resume()
         still_paused = player.is_paused
         second.resume()
-        stream.pump(1000)
+        stream.pump(16_000)
         await _ended(second)
         return resumed, still_paused
 

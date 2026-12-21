@@ -668,7 +668,7 @@ def test_late_journal_controls_never_reach_a_run_started_in_its_place(tmp_path):
             stream_factory=factory,
         )
         held = asyncio.create_task(_run_reply_replay(app, JournalEventRef(_SESSION, 0)))
-        (await _stream_number(streams, 1)).pump(1000)
+        (await _stream_number(streams, 1)).pump(16_000)
         await asyncio.wait_for(held, timeout=2)
         guide_run = app.replay_player.start_run([TextReply("The guide speaks.")])
         assert isinstance(guide_run, ReplayRun)
@@ -681,7 +681,7 @@ def test_late_journal_controls_never_reach_a_run_started_in_its_place(tmp_path):
         guide_kept_paused = app.replay_player.is_paused
         guide_run.resume()
         _stop_reply_replay(app)
-        guide_stream.pump(1000)
+        guide_stream.pump(16_000)
         await asyncio.wait_for(guide_run.wait(), timeout=2)
         controls = (paused, guide_kept_playing, resumed, guide_kept_paused)
         return controls, guide_run.cancelled
@@ -724,7 +724,7 @@ def test_a_held_journal_request_ends_with_its_own_run(tmp_path, hold_request):
         )
         app.journal_replay = _SlotTakenOver(other_run)
         held = asyncio.create_task(hold_request(app, JournalEventRef(_SESSION, 0)))
-        (await _stream_number(streams, 1)).pump(1000)
+        (await _stream_number(streams, 1)).pump(16_000)
         try:
             return await asyncio.wait_for(held, timeout=2), other_run.cancelled
         finally:

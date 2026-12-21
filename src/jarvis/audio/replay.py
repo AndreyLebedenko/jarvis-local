@@ -53,8 +53,8 @@ class TextReply:
     speech_language: SpeechLanguage = field(default_factory=CharsetSpeechRouting)
     emphasis_trusted: bool = False
     voice_profile: TtsVoiceProfile | None = None
-    lead_in_ms: int = 0
-    tail_ms: int = 0
+    lead_in_ms: int = 500
+    tail_ms: int = 100
 
 
 @dataclass(frozen=True)
