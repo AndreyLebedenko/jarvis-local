@@ -522,8 +522,15 @@ python -m jarvis.project init <dir> [--name <name>]
 ```
 
 This creates `<dir>/.jarvis.local/project.toml` with a generated project id,
-and refuses to touch a directory that already has one. Only the voice guide
-mode reads a project (see [Voice guide mode](#voice-guide-mode---mcp-mode)).
+and refuses to touch a directory that already has one. To use the project
+for an entire standalone session, pass its root directory at startup:
+
+```bash
+python -m jarvis --workspace <dir>
+```
+
+The [voice guide](#voice-guide-mode---mcp-mode) identifies the project per
+request. Neither `--mcp-mode` nor `--personal-proxy` accepts `--workspace`.
 
 A project may ask, in an optional `[scope]` table of `project.toml`, for the
 files Jarvis may read (`read`, patterns such as `src/**/*.py`) and the tools
@@ -539,8 +546,13 @@ python -m jarvis.project revoke <dir>  # removes the approval
 
 Editing the request or moving the folder voids the approval; `.git`,
 `.jarvis.local`, `.env*`, `*.pem`, `*.key`, `id_rsa*` and `*.pfx` are never
-readable. Nothing reads project files through a grant yet; see `PROJECT.md`,
-"Architecture: project grants".
+readable through these tools.
+
+Only a standalone run with `--workspace` offers the local model
+`search_project_files` and `read_project_file`. Both require an approved
+grant and can access only files matching `[scope].read`. Search refreshes
+the local index and returns excerpts with paths and line numbers.
+`[scope].tools` controls which globally enabled MCP tools the project can use.
 
 ## Logs and diagnostics
 
@@ -813,6 +825,24 @@ one sentence. Words containing `+` are left alone, so manual and project
 stress take priority. The example leaves "голоса" on its own to the model.
 The shared file is optional. If Jarvis cannot read or validate it, speech
 continues without these rules and Jarvis logs a warning.
+
+> [!NOTE]
+> **Check the Russian Silero model in both the config and the UI.**
+> The default is `v3_1_ru`. Updating Jarvis or downloading `v5_6_ru` does
+> not select it. To use Xenia's 5% speed increase, set `model = "v5_6_ru"`
+> under `[tts.languages.ru]` in `config.toml` with `engine = "silero"`.
+> In Settings, open **Speech synthesis (TTS) > Configure per-language voices**.
+> If custom voices are enabled, check **Voice (ru) > Model or model path**
+> and save `v5_6_ru` there too. A saved UI route in `config.ui.toml` takes
+> precedence and can also override `emphasis`. Check **Intonation markers**
+> if you use them. Restart Jarvis after saving.
+>
+> If the model is missing, download it first from the installation folder
+> using the project's Python (requires internet access):
+>
+> ```powershell
+> .\.venv\Scripts\python.exe setup_tts_model.py --language ru --model v5_6_ru
+> ```
 
 Intonation markers: with a Silero v5 Russian model (for example `v5_6_ru`) and
 `emphasis = true` on `[tts.languages.ru]` (off by default, see
