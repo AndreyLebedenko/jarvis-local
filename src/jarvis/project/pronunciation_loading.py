@@ -1,4 +1,5 @@
 import codecs
+import logging
 import tomllib
 import unicodedata
 from pathlib import Path
@@ -7,6 +8,8 @@ from typing import Any
 from jarvis.audio.speech_emphasis import strip_stress_marks
 from jarvis.project.manifest import local_dir
 from jarvis.project.pronunciation import PronunciationDictionary, PronunciationError
+
+logger = logging.getLogger(__name__)
 
 PRONUNCIATION_FILE_NAME = "pronunciation.toml"
 MAX_FILE_BYTES = 64 * 1024
@@ -25,7 +28,24 @@ def pronunciation_file(root: Path) -> Path:
 def load_pronunciation(root: Path) -> PronunciationDictionary:
     """The dictionary of the project at root. A missing file is an empty
     dictionary; an unreadable or invalid one is a PronunciationError."""
-    path = pronunciation_file(Path(root))
+    return _load_file(pronunciation_file(Path(root)))
+
+
+def load_shared_pronunciation(home: Path) -> PronunciationDictionary:
+    """Load optional installation terms without exposing them in diagnostics."""
+    # tomllib can exceed Python's integer conversion or nesting limits.
+    try:
+        return _load_file(home / PRONUNCIATION_FILE_NAME)
+    except (PronunciationError, ValueError, RecursionError):
+        logger.warning(
+            "Cannot read or validate the installation's %s. "
+            "Continuing without shared pronunciation.",
+            PRONUNCIATION_FILE_NAME,
+        )
+        return PronunciationDictionary({})
+
+
+def _load_file(path: Path) -> PronunciationDictionary:
     try:
         with path.open("rb") as file:
             data = file.read(MAX_FILE_BYTES + 1)

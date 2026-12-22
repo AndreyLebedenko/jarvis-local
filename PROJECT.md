@@ -4874,6 +4874,33 @@ binding" for the binding).
   invalid file, edit, thread). Human handoff:
   `manual/installer-10-project-pronunciation-handoff.md`.
 
+## Architecture: shared Russian stress (2026-12-22)
+
+The optional `app_home() / "pronunciation.toml"` is local to the installation.
+It uses the same UTF-8 `[terms]` parser, size limits and whole-term matcher as
+the project dictionary. Each Russian `SileroEngine` reads it once when created.
+A missing file means no changes. An invalid or unreadable file produces one
+warning per engine without logging the text or terms. The project loader
+retains its own error contract and per-request lifetime.
+
+For each Russian unit, `tts_silero.py` applies shared terms after number
+normalization and Latin transliteration, before the emphasis policy and
+speaker-specific SSML. Words containing a plus and sentence breaks delimit
+the spans that can match. Explicit stress from callers and projects therefore
+survives, even before a word's first vowel. Closing quotes and brackets
+after sentence punctuation stay with it. Explicit and shared marks reach
+the Russian model independently of `put_accent`, which continues to control
+automatic stress where supported. Project terms still run at their
+original boundary. The shared rules also cover ordinary dialog and text
+replay without a project path. The journal and recorded audio stay unchanged.
+See `test_stress_mark_boundary.py` for both speakers and both readings of
+"голоса".
+
+The owner confirmed both Xenia and Eugene on 2026-12-22 with Silero
+`v5_6_ru`. The isolated engine prepared "Дж+арвис", "высот+ы г+олоса" and
+"голос+а актёров" in context. The running MCP service voiced that prepared
+text. Automatic loading in the installed process takes effect on restart.
+
 ## Architecture: untrusted-text gate (2026-11-30)
 
 Story `tasks/story-installer-and-workspaces.md`, task 7, decision 8

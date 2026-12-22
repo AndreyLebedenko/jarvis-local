@@ -795,6 +795,25 @@ invalid file is logged as a warning and that call is spoken without it.
 Journal replay does not use the file. Format and limits: "Architecture:
 project pronunciation" in [PROJECT.md](PROJECT.md).
 
+For Russian Silero speech across projects, ordinary dialog and Journal text
+replay, save `pronunciation.toml` in the Jarvis installation root (beside
+`install.cmd`) as UTF-8 without a BOM. Restart Jarvis after editing the file.
+For example, use phrases to distinguish different readings of the same word.
+
+```toml
+[terms]
+"Джарвис" = "Дж+арвис"
+"высоты голоса" = "высот+ы г+олоса"
+"голоса актёров" = "голос+а актёров"
+```
+
+Write keys as the Russian route sees them after number and Latin conversion
+(for example, `пять` for `5` and `апи` for `API`). Terms match whole words within
+one sentence. Words containing `+` are left alone, so manual and project
+stress take priority. The example leaves "голоса" on its own to the model.
+The shared file is optional. If Jarvis cannot read or validate it, speech
+continues without these rules and Jarvis logs a warning.
+
 Intonation markers: with a Silero v5 Russian model (for example `v5_6_ru`) and
 `emphasis = true` on `[tts.languages.ru]` (off by default, see
 `config.example.toml`), the `spoken_text` that the caller sends may mark the

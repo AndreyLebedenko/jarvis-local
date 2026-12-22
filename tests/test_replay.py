@@ -656,6 +656,170 @@ def test_pause_and_resume_are_noops_when_idle():
     assert player.resume() is False
 
 
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_one_stream_and_one_pair_of_guards_per_reply(rate, caplog):
+    streams = []
+    wav = _wav_bytes(120, rate)
+    expected, _ = sf.read(io.BytesIO(wav), dtype="float32")
+    engine = _WavEngine(wav)
+
+    def factory(sr, ch, cb, fin):
+        assert sr == rate
+        streams.append(_FakeStream(sr, ch, cb, fin))
+        return streams[-1]
+
+    async def scenario():
+        player = ReplayPlayer(_tts_settings(), engine, stream_factory=factory)
+        run = _start(player, "First sentence. Second sentence.")
+        stream = await _first_stream(streams)
+        silence = np.ones((rate // 2, 1), dtype="float32")
+        flags = sd.CallbackFlags()
+        flags.output_underflow = True
+        stream._callback(silence, len(silence), None, flags)
+        assert not silence.any()
+        await asyncio.sleep(0)
+        assert len(engine.seen) == 2
+        assert run.pause()
+        assert run.resume()
+        gap = np.zeros(rate * 150 // 1000, dtype="float32")
+        speech = np.empty((240 + len(gap), 1), dtype="float32")
+        stream._callback(speech, len(speech), None, flags)
+        np.testing.assert_array_equal(
+            speech[:, 0], np.concatenate((expected, gap, expected))
+        )
+        tail = np.ones((rate // 10, 1), dtype="float32")
+        with pytest.raises(sd.CallbackStop):
+            stream._callback(tail, len(tail), None, None)
+        stream._finished()
+        await _ended(run)
+        assert not tail.any()
+        assert len(streams) == 1
+
+    asyncio.run(scenario())
+    assert caplog.text.count("output_underflow") == 1
+    assert "count=2 first_frame=0" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("text", "first_gap", "second_gap"),
+    [
+        ("Hello. Привет. Goodbye.", 7200, 7200),
+        ("Hello! Привет? Goodbye.", 7200, 7200),
+        ("Hello, привет, goodbye.", 0, 0),
+    ],
+)
+async def test_bilingual_reply_keeps_one_rate_across_three_buffers(
+    text, first_gap, second_gap
+):
+    streams = []
+    seen = []
+
+    class Engine:
+        async def synthesize(self, text, language):
+            seen.append(language)
+            rate = 16000 if language == "en" else 48000
+            return _wav_bytes(rate // 100, rate)
+
+    def factory(sr, ch, cb, fin):
+        assert sr == 48000
+        streams.append(_FakeStream(sr, ch, cb, fin))
+        return streams[-1]
+
+    player = ReplayPlayer(_tts_settings(), Engine(), stream_factory=factory)
+    run = _start(player, text)
+    stream = await _first_stream(streams)
+    await asyncio.sleep(0)
+    assert seen == ["en", "ru"]
+    stream.pump(24000 + 479 + first_gap)
+    await asyncio.sleep(0)
+    assert len(seen) == 2
+    stream.pump(2)
+    for _ in range(100):
+        if len(seen) == 3:
+            break
+        await asyncio.sleep(0)
+    assert len(seen) == 3
+    stream.pump(479 + second_gap + 480 + 4799)
+    assert stream.running
+    stream.pump(1)
+    await _ended(run)
+    assert seen == ["en", "ru", "en"]
+    assert len(streams) == 1
+
+
+async def test_prefetch_failure_drains_current_speech_and_reports_error():
+    streams = []
+
+    class Engine:
+        async def synthesize(self, text, language):
+            if text == "Second.":
+                raise ValueError("bad synthesis")
+            return _wav_bytes(120)
+
+    def factory(sr, ch, cb, fin):
+        streams.append(_FakeStream(sr, ch, cb, fin))
+        return streams[-1]
+
+    player = ReplayPlayer(_tts_settings(), Engine(), stream_factory=factory)
+    run = _start(player, "First. Second.")
+    stream = await _first_stream(streams)
+    await asyncio.sleep(0)
+    stream.pump(8119 + 2400)
+    assert stream.running
+    stream.pump(2)
+    with pytest.raises(ValueError, match="bad synthesis"):
+        await _ended(run)
+    assert not stream.running
+
+
+async def test_device_stop_before_first_boundary_does_not_wait_for_more_text():
+    player, created = _stream_player()
+    run = _start(player, "First. Second.")
+    stream = await _first_stream(created)
+    stream.stop()
+    await _ended(run)
+    assert len(created) == 1
+
+
+@pytest.mark.parametrize("device_stop", [True, False])
+async def test_stop_during_second_synthesis_releases_the_device(device_stop):
+    started = asyncio.Event()
+    streams = []
+
+    class Engine:
+        async def synthesize(self, text, language):
+            if text == "Second.":
+                started.set()
+                await asyncio.Event().wait()
+            return _wav_bytes(120)
+
+    def factory(sr, ch, cb, fin):
+        streams.append(_FakeStream(sr, ch, cb, fin))
+        return streams[-1]
+
+    lock = asyncio.Lock()
+    player = ReplayPlayer(
+        _tts_settings(), Engine(), playback_lock=lock, stream_factory=factory
+    )
+    run = _start(player, "First. Second.")
+    stream = await _first_stream(streams)
+    await asyncio.wait_for(started.wait(), timeout=2)
+    assert lock.locked()
+    stream.pump(8120 + 2400)
+    gap = np.ones((64, 1), dtype="float32")
+    stream._callback(gap, len(gap), None, None)
+    assert not gap.any()
+    assert run.pause()
+    assert run.resume()
+    if device_stop:
+        stream.stop()
+    else:
+        assert run.cancel()
+    await _ended(run)
+    assert not lock.locked()
+    assert not stream.running
+
+
 def test_pause_resume_suspend_and_continue_the_default_playback():
     async def scenario() -> bool:
         created: list[_FakeStream] = []
@@ -679,7 +843,7 @@ def test_pause_resume_suspend_and_continue_the_default_playback():
         stream.pump(40)  # ignored while paused
         assert player.resume() is True
         assert player.is_paused is False
-        stream.pump(200)  # drains to the end
+        stream.pump(16_000)  # drains to the end
         await player.wait_for_pending()
         return player.is_paused
 
@@ -735,10 +899,14 @@ def test_replay_items_advances_from_a_voice_wav_to_the_next_reply(tmp_path):
         await player.replay_items([VoiceReply(wav_file), TextReply("Second one.")])
         while not created:
             await asyncio.sleep(0)
-        created[0].pump(1000)  # drain the voice wav to completion
+        created[0].pump(120)
+        assert not created[0].running  # Recording ends at its original frame count.
         while len(created) < 2:
             await asyncio.sleep(0)
-        created[1].pump(1000)  # drain the assistant reply
+        created[1].pump(120)
+        assert created[1].running
+        created[1].pump(9600)  # 600 ms of added silence at 16 kHz
+        assert not created[1].running
         await player.wait_for_pending()
         return len(created)
 
@@ -854,7 +1022,7 @@ def test_a_run_pauses_and_resumes_its_own_playback():
         paused = run.pause()
         paused_state = player.is_paused
         resumed = run.resume()
-        stream.pump(200)
+        stream.pump(16_000)
         await _ended(run)
         return paused, paused_state, resumed, player.is_paused
 
@@ -865,14 +1033,14 @@ def test_pausing_a_finished_run_leaves_a_newer_run_playing():
     async def scenario() -> tuple[bool, bool]:
         player, created = _stream_player()
         first = _start(player, "First one.")
-        (await _first_stream(created)).pump(1000)
+        (await _first_stream(created)).pump(16_000)
         await _ended(first)
         created.clear()
         second = _start(player, "Second one.")
         stream = await _first_stream(created)
         paused = first.pause()
         still_playing = not player.is_paused
-        stream.pump(1000)
+        stream.pump(16_000)
         await _ended(second)
         return paused, still_playing
 
@@ -883,7 +1051,7 @@ def test_resuming_a_finished_run_leaves_a_newer_paused_run_paused():
     async def scenario() -> tuple[bool, bool]:
         player, created = _stream_player()
         first = _start(player, "First one.")
-        (await _first_stream(created)).pump(1000)
+        (await _first_stream(created)).pump(16_000)
         await _ended(first)
         created.clear()
         second = _start(player, "Second one.")
@@ -892,7 +1060,7 @@ def test_resuming_a_finished_run_leaves_a_newer_paused_run_paused():
         resumed = first.resume()
         still_paused = player.is_paused
         second.resume()
-        stream.pump(1000)
+        stream.pump(16_000)
         await _ended(second)
         return resumed, still_paused
 

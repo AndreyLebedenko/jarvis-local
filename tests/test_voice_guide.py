@@ -344,6 +344,21 @@ async def test_local_guide_text_is_spoken_without_asterisks(make_rig):
     assert rig.play.clips == ["Суть: главное и важное."]
 
 
+async def test_mcp_speech_requests_a_lead_in(make_rig, monkeypatch):
+    rig = make_rig()
+    start = rig.player.start_run
+    replies = []
+
+    def capture(items):
+        replies.extend(items)
+        return start(items)
+
+    monkeypatch.setattr(rig.player, "start_run", capture)
+    rig.service.enqueue(VoiceGuideRequest("Canvas", spoken_text="Say this."))
+    await rig.settled(1)
+    assert [(r.lead_in_ms, r.tail_ms) for r in replies] == [(500, 100)]
+
+
 async def test_verbatim_canvas_is_spoken_as_is_without_a_model_call(make_rig):
     rig = make_rig(origin=SpeechOrigin.VERBATIM)
 
