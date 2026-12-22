@@ -22,6 +22,8 @@ from jarvis.audio.speech_emphasis import (
 from jarvis.audio.tts import LazyAsyncLoad
 from jarvis.audio.utils import samples_to_wav_bytes
 from jarvis.core.config import SileroTtsSettings, TtsSpeaker, app_home
+from jarvis.project.pronunciation import PronunciationDictionary
+from jarvis.project.pronunciation_loading import load_shared_pronunciation
 
 if TYPE_CHECKING:
     from omegaconf import DictConfig
@@ -30,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 _MODELS_MANIFEST_FILENAME = "latest_silero_models.yml"
 _NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
+_STRESS_BOUNDARY = re.compile(r"""((?<!\w)\w*\+[\w+]*|[.!?…]["'»“”’)\]}]*(?=\s))""")
 _LATIN_RUN_RE = re.compile(r"[a-zA-Z]+")
 _LATIN_DIGRAPHS = {"sh": "ш", "ch": "ч", "ck": "к", "ph": "ф", "qu": "кв", "th": "т"}
 _LATIN_LETTERS = {
@@ -275,6 +278,17 @@ def load_silero_model(route: SileroTtsSettings) -> LoadedSileroModel:
     )
 
 
+def _apply_shared_stress(text: str, dictionary: PronunciationDictionary) -> str:
+    if not dictionary:
+        return text
+    # A plus is a word boundary to the term matcher. Keep the entire marked
+    # word (including an initial plus), literal pluses and sentence breaks intact.
+    parts = _STRESS_BOUNDARY.split(text)
+    for index in range(0, len(parts), 2):
+        parts[index] = dictionary.apply(parts[index])
+    return "".join(parts)
+
+
 class SileroEngine:
     def __init__(
         self,
@@ -284,6 +298,11 @@ class SileroEngine:
     ) -> None:
         self._route = route
         self._model_loader = model_loader
+        self._pronunciation = (
+            load_shared_pronunciation(app_home())
+            if route.language == "ru"
+            else PronunciationDictionary({})
+        )
         self._load: LazyAsyncLoad[LoadedSileroModel] = LazyAsyncLoad(
             route.engine, route.model
         )
@@ -297,6 +316,7 @@ class SileroEngine:
         model = await self._ensure_model()
         if self._route.language == "ru":
             prepared = transliterate_latin(normalize_numbers(text))
+            prepared = _apply_shared_stress(prepared, self._pronunciation)
         else:
             prepared = strip_stress_marks(text)
         prepared = self._apply_emphasis_policy(prepared)

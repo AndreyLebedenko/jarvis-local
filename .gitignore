@@ -6,6 +6,7 @@ __pycache__/
 /.tools/
 config.toml
 config.ui.toml
+/pronunciation.toml
 .jarvis/
 .idea/
 .local-models/**

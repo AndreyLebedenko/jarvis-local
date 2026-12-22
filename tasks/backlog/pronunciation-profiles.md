@@ -1,7 +1,7 @@
 # Pronunciation profiles for speech rate and pauses
 
 Status: Backlog.
-Priority: After [Russian word stress](russian-word-stress.md).
+Priority: After [Russian word stress](../done/russian-word-stress.md).
 
 Allow users to choose a speech rate and pause durations per pronunciation
 profile. Consider how these settings should work with existing voice
